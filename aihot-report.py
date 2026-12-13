@@ -268,6 +268,204 @@ def fetch_security(force: bool = False):
     return state
 
 
+# ── 安全项目发现：从最近 14 天日报的安全相关条目自动挖 GitHub 候选 ───────────
+# 原则：发现全自动，入选必须人工——页面只推荐 + 给可复制 JSON，不写观察名单。
+
+SEC_KEYWORDS = (
+    "安全", "漏洞", "攻击", "渗透", "红队", "蓝队", "防御", "越狱", "恶意",
+    "security", "vulnerab", "exploit", "pentest", "red team", "redteam",
+    "ctf", "cve-", "guardrail", "prompt injection", "提示注入", "jailbreak",
+    "malware", "backdoor", "0day", "zero-day", "武器化",
+)
+GITHUB_RE = None  # 编译在下方 import re 后
+DISCOVER_CACHE = CACHE_DIR / "discover-candidates.json"
+DISCOVER_PAGE = ARCHIVE_DIR / "discover.html"
+DISCOVER_WINDOW = 14        # 扫最近 N 天日报
+DISCOVER_ENRICH_CAP = 6     # 每次构建最多富化 N 个候选（GitHub 匿名限额保护）
+DISCOVER_TTL = 7 * 86400    # 候选元数据 7 天重查
+GH_PATH_BLOCKLIST = {"topics", "orgs", "features", "explore", "about",
+                     "settings", "site", "blog", "notifications", "sponsors",
+                     "marketplace", "apps", "globals", "enterprise"}
+
+
+def _extract_repos(texts):
+    import re
+    repos = set()
+    for text in texts:
+        for m in re.finditer(r"github\.com/([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9_.-]+)",
+                             text or ""):
+            owner, repo = m.group(1), m.group(2).rstrip(".")
+            if owner.lower() in GH_PATH_BLOCKLIST or repo.lower() in {"security.md", "readme.md"}:
+                continue
+            repos.add(f"{owner}/{repo}")
+    return repos
+
+
+def collect_candidates():
+    """扫最近 14 天日报（含快讯），安全相关条目里提取 GitHub 仓库。
+    返回 (候选 {repo: [mention...]}, 待溯源文章 [ {u,d,t} ])——条目链接通常指向
+    博客/新闻原文而非仓库，仓库链接往往藏在文章正文里，需要二级抓取。"""
+    cands, articles = {}, []
+    for i in range(DISCOVER_WINDOW):
+        d = beijing_date(-i)
+        try:
+            r = json.loads((CACHE_DIR / f"report-{d}.json").read_text())["data"]["report"]
+        except Exception:
+            continue
+        entries = [it for sec in (r.get("sections") or []) for it in (sec.get("items") or [])]
+        entries += r.get("flashes") or []
+        entries += r.get("highlights") or []
+        for it in entries:
+            text = " ".join([it.get("title") or "", it.get("summary") or ""]).lower()
+            if not any(k in text for k in SEC_KEYWORDS):
+                continue
+            url = item_url(it)
+            mention = {"d": d, "t": (it.get("title") or "")[:70], "u": url}
+            direct = _extract_repos([url, it.get("summary") or "", it.get("title") or ""])
+            for repo in direct:
+                cands.setdefault(repo, []).append(mention)
+            if not direct and url.startswith("http") and "x.com" not in url and "twitter.com" not in url:
+                articles.append(mention)  # 正文里可能藏着仓库链接，交给二级抓取
+    return cands, articles
+
+
+def _fetch_article_repos(articles: list, state: dict, cap: int = 8):
+    """顺着原文抓正文提 GitHub 仓库（每期最多 cap 篇，抓过的 URL 永久记住不重抓）。"""
+    fetched = state.setdefault("_articles", {})
+    todo = [a for a in articles if a["u"] not in fetched][:cap]
+    if not todo:
+        return {}
+    found = {}
+
+    def grab(a):
+        try:
+            r = subprocess.run(
+                ["curl", "-sfL", "--compressed", "-H", f"User-Agent: {UA}",
+                 "--connect-timeout", "6", "--max-time", "12", a["u"]],
+                capture_output=True, text=True, timeout=15)
+            return a, (r.stdout if r.returncode == 0 else "")
+        except Exception:
+            return a, ""
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        for a, body in ex.map(grab, todo):
+            fetched[a["u"]] = True
+            if body:
+                for repo in _extract_repos([body]):
+                    found.setdefault(repo, []).append(a)
+    if len(fetched) > 200:  # 防无限增长：只留最近 200 条 URL 记录
+        state["_articles"] = dict(list(fetched.items())[-200:])
+    return found
+
+
+def enrich_candidates(cands: dict, articles: list):
+    """二级溯源 + 补 GitHub 元数据；每期限额（文章 8 篇 / 仓库 6 个），保护匿名 API。"""
+    state = {}
+    try:
+        state = json.loads(DISCOVER_CACHE.read_text())
+    except Exception:
+        state = {}
+
+    found = _fetch_article_repos(articles, state)
+    for repo, ms in found.items():
+        if repo in cands:
+            cands[repo] = ms + cands[repo]
+        else:
+            cands[repo] = ms
+
+    watchlist = set()
+    try:
+        with open(SECURITY_CONFIG) as f:
+            watchlist = {p["repo"].lower() for p in json.load(f)["projects"]}
+    except Exception:
+        pass
+
+    fetched = 0
+    for repo, mentions in cands.items():
+        if repo.lower() in watchlist:
+            continue
+        info = state.get(repo)
+        if info is None or info.get("dead") or time.time() - info.get("checked_at", 0) > DISCOVER_TTL:
+            if fetched >= DISCOVER_ENRICH_CAP:
+                continue
+            fetched += 1
+            d = http_get_json(f"https://api.github.com/repos/{repo}")
+            if d is None or "stargazers_count" not in d:
+                state[repo] = {"dead": True, "checked_at": time.time()}
+            else:
+                state[repo] = {"checked_at": time.time(), "stars": d["stargazers_count"],
+                               "pushed": (d.get("pushed_at") or "")[:10],
+                               "description": d.get("description") or "",
+                               "mentions": mentions[:5]}
+        else:
+            state[repo]["mentions"] = mentions[:5]
+    try:
+        atomic_write(DISCOVER_CACHE, json.dumps(state, ensure_ascii=False, indent=1))
+    except Exception as e:
+        log_error("discover:save", e)
+    return state
+
+
+def build_discover_page():
+    """生成 discover.html；无候选时不生成（页面与菜单入口一起消失）。"""
+    cands, articles = collect_candidates()
+    state = enrich_candidates(cands, articles)
+    ranked = []
+    for repo, info in state.items():
+        if info.get("dead") or "stars" not in info:
+            continue
+        try:
+            fresh = (beijing_now().replace(tzinfo=None)
+                     - datetime.strptime(info["pushed"], "%Y-%m-%d")).days <= 30
+        except ValueError:
+            fresh = False
+        score = info["stars"] + 40 * len(info.get("mentions") or []) + (30 if fresh else 0)
+        ranked.append((score, repo, info))
+    ranked.sort(reverse=True)
+    ranked = ranked[:12]
+    if not ranked:
+        try:
+            DISCOVER_PAGE.unlink()
+        except Exception:
+            pass
+        return 0
+
+    e = html.escape
+    parts = [
+        '<nav class="top"><a href="index.html">归档</a><span class="grow"></span></nav>',
+        '<header class="hero"><p class="kicker">DISCOVERY</p>'
+        '<h1>🔎 安全项目发现</h1></header>',
+        '<div class="lead"><p>自动打捞最近 14 天 AIHOT 日报中的安全相关条目，提取其中提到的 '
+        'GitHub 仓库，按热度 × 提及次数 × 活跃度排序。<b>发现是自动的，入选是人工的</b>——'
+        '看好哪个，展开它的 JSON 追加到 <code>~/bin/ai-security-projects.json</code> 的 '
+        '<code>projects</code> 数组，下个周期（或点菜单「刷新安全数据」）即纳入追踪。</p></div>',
+    ]
+    for rank, (score, repo, info) in enumerate(ranked, 1):
+        chips = [f'<span class="chip">⭐ {info["stars"]}</span>']
+        if info.get("pushed"):
+            chips.append(f'<span class="chip">🕐 {info["pushed"]}</span>')
+        chips.append(f'<span class="chip">提及 {len(info.get("mentions") or [])} 次</span>')
+        mentions = "".join(
+            f'<li><a class="d" href="{e(m.get("u") or "#")}">{m.get("d", "")[5:]}</a>'
+            f'<span class="h">{e(m.get("t") or "")}</span></li>'
+            for m in (info.get("mentions") or []))
+        snippet = (f'{{"name": "{repo.split("/")[1]}", "repo": "{repo}", '
+                   f'"url": "https://github.com/{repo}", "description": ""}}')
+        parts.append(
+            f'<div class="item"><span class="num">{rank}</span><div class="body">'
+            f'<a class="t" href="https://github.com/{e(repo)}">{e(repo)}</a>'
+            f'<div class="meta">{"".join(chips)}</div>'
+            + (f'<p>{e(info.get("description") or "")}</p>' if info.get("description") else "")
+            + (f'<ul class="days">{mentions}</ul>' if mentions else "")
+            + f'<details style="margin-top:.5rem;font-size:.8rem;color:var(--muted)">'
+              f'<summary>复制为观察名单条目</summary><pre style="user-select:all">{e(snippet)}</pre></details>'
+            + "</div></div>")
+    parts.append("<footer>候选每期最多富化 6 个新仓库、元数据 7 天重查，GitHub 匿名限额内无忧 · "
+                 "由后台构建自动更新</footer>")
+    write_if_changed(DISCOVER_PAGE, _page("安全项目发现", "".join(parts)))
+    return len(ranked)
+
+
 # ── 菜单快路径：只读缓存渲染，零写盘，至多一次短超时网络 ────────────────────
 # 原则：点击菜单的延迟预算 < 400ms。页面构建是慢路径，交给后台 --build。
 
@@ -369,6 +567,10 @@ def build_all() -> None:
             write_daily_page(report, date)   # 内部 fetch_security/fetch_period 均命中刚热的缓存
         write_period_page("weekly")
         write_period_page("monthly")
+        try:
+            build_discover_page()            # 先发现后索引，归档页才能带上入口
+        except Exception as e2:
+            log_error("discover", e2)
         write_index()
     except Exception as e:
         log_error("build", e)
@@ -790,7 +992,9 @@ def render_index(periods: list[tuple[str, str, str]]) -> str:
                                   "d": fn, "p": fn + ".html", "u": item_url(it), "i": it.get("id", "")})
 
     data = json.dumps(index, ensure_ascii=False).replace("</", "<\\/")
-    body = ('<nav class="top"><span>AI HOT · 本地归档</span><span class="grow"></span></nav>'
+    body = ('<nav class="top"><span>AI HOT · 本地归档</span><span class="grow"></span>'
+            + ('<a href="discover.html">🔎 项目发现</a>' if DISCOVER_PAGE.exists() else "")
+            + '</nav>'
             '<header class="hero"><p class="kicker">ARCHIVE</p>'
             '<h1>AI 热点日报 · 归档</h1></header>'
             + (f'<div class="period-cards">{cards}</div>' if cards else "")
@@ -928,6 +1132,8 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
             lines.append(f"--{title} | href={url}")
         checked = datetime.fromtimestamp((security or {}).get("fetched_at", 0)).strftime("%m/%d")
         lines.append(f"--上次检查 {checked} · 每 3 天更新 | color=#98989d")
+        if DISCOVER_PAGE.exists():
+            lines.append(f"--🔎 新项目候选 | bash=/usr/bin/open param1={DISCOVER_PAGE} terminal=false")
         lines.append(f"--刷新安全数据 | bash={sys.executable} "
                      f"param1={os.path.realpath(__file__)} param2=--refresh-security "
                      f"terminal=false refresh=true")
@@ -999,10 +1205,16 @@ def main() -> None:
     ap.add_argument("--mark-opened", metavar="DATE", help="标记某日日报已读（清菜单角标）")
     ap.add_argument("--notify", action="store_true", help="日报已发布则发系统通知（launchd 定时调用）")
     ap.add_argument("--build", action="store_true", help="后台构建：并行抓取+写页面（菜单路径派生）")
+    ap.add_argument("--discover", action="store_true", help="手动跑一次安全项目发现并生成页面")
     args = ap.parse_args()
 
     if args.mark_opened:
         mark_opened(args.mark_opened)
+        return
+
+    if args.discover:
+        n = build_discover_page()
+        print(f"discover: {n} candidates -> {DISCOVER_PAGE}" if n else "discover: no candidates")
         return
 
     if args.notify:
