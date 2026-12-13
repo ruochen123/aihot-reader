@@ -1545,7 +1545,7 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
     # （sfimage= 只作用于下拉菜单项，状态栏标题行不认）
     # 排版原则：活信息优先（热榜→要点→快讯→分类），动作沉底；分区用 SF Symbols
     # （单色、字重统一、自动适配深浅色），不用 emoji（色彩杂、跨版本渲染不一致）。
-    lines = [f":sparkles:{badge}", "---",
+    lines = [f":sparkles: 热点{badge}", "---",
              f"AI 热点日报 · {date[5:].replace('-', '/')}{fresh} | size=14 href={web}"]
 
     # 热榜
@@ -1644,7 +1644,7 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
     # 入口
     lines += ["---"]
     if html_path and html_path.exists():
-        lines.append(f"打开今日日报 | bash={Path.home() / 'bin' / 'swiftbar' / 'open-page.sh'} "
+        lines.append(f"打开今日日报 | bash={Path.home() / 'bin' / 'open-page.sh'} "
                      f"param1={html_path} terminal=false")
     for kind, label in (("weekly", "本周回顾"), ("monthly", "本月回顾")):
         try:

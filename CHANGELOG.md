@@ -3,6 +3,7 @@
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
 ## 2026-12-13
+- fix: 状态栏标题改「:sparkles: 热点」——macOS26 状态栏对符号附件渲染不可靠，文字兜底永显；helpers 移出插件目录（open-page/watchdog 不再被当插件每小时误执行）
 - fix: sync.sh 跟随插件改名 1h；watchdog 显式 exit 0
 - fix: SwiftBar 增量损坏复发（当日第二次），自愈频率从每日 1 次升为 4 次（08/12/18/22 点 05 分）
 - docs+build: README/架构文档补齐数据治理与自愈机制说明；仓库收入 swiftbar-refresh plist；install.sh 安装双 launchd 任务

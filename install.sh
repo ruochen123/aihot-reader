@@ -27,9 +27,10 @@ mkdir -p "$PLUGIN_DIR"
 
 sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/aihot-report.py"        > "$PREFIX/ai-daily-report.py"
 sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/ai-daily.1h.sh" > "$PLUGIN_DIR/ai-daily.1h.sh"
-sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/open-page.sh"    > "$PLUGIN_DIR/open-page.sh"
+sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/open-page.sh"    > "$PREFIX/open-page.sh"
+sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/watchdog.sh"      > "$PREFIX/watchdog.sh"
 cp "$SRC_DIR/config/ai-security-projects.json" "$PREFIX/ai-security-projects.json"
-chmod +x "$PREFIX/ai-daily-report.py" "$PLUGIN_DIR/ai-daily.1h.sh" "$PLUGIN_DIR/open-page.sh"
+chmod +x "$PREFIX/ai-daily-report.py" "$PLUGIN_DIR/ai-daily.1h.sh" "$PREFIX/open-page.sh" "$PREFIX/watchdog.sh"
 echo "✓ 已安装到 $PREFIX（插件在 $PLUGIN_DIR）"
 
 # ── launchd 早报通知（08:15/08:45/09:15 + 开机补查）────────────────────────
