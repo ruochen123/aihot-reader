@@ -13,8 +13,10 @@
   ai-daily-report.py --refresh-security  # 强制刷新安全追踪
 """
 import argparse
+import fcntl
 import html
 import json
+import os
 import subprocess
 import sys
 import time
@@ -76,6 +78,17 @@ def atomic_write(path: Path, text: str) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(text)
     tmp.replace(path)
+
+
+def write_if_changed(path: Path, text: str) -> bool:
+    """内容未变则跳过写盘（省 IO，也让构建幂等安静）。"""
+    try:
+        if path.exists() and path.read_text() == text:
+            return False
+    except Exception:
+        pass
+    atomic_write(path, text)
+    return True
 
 
 def http_get_json(url: str):
@@ -253,6 +266,117 @@ def fetch_security(force: bool = False):
     except Exception as e:
         log_error("security:save", e)
     return state
+
+
+# ── 菜单快路径：只读缓存渲染，零写盘，至多一次短超时网络 ────────────────────
+# 原则：点击菜单的延迟预算 < 400ms。页面构建是慢路径，交给后台 --build。
+
+def _cache_blob(name: str):
+    try:
+        return json.loads((CACHE_DIR / name).read_text())
+    except Exception:
+        return None
+
+
+def read_cache(name: str):
+    blob = _cache_blob(name)
+    return blob["data"] if blob else None
+
+
+def quick_fetch_json(url: str, timeout: int = 4):
+    """菜单路径专用的短超时抓取（构建路径仍用 http_get_json）。"""
+    try:
+        r = subprocess.run(
+            ["curl", "-sf", "--compressed", "-H", f"User-Agent: {UA}",
+             "--connect-timeout", "3", "--max-time", str(timeout), url],
+            capture_output=True, text=True, timeout=timeout + 2)
+        if r.returncode == 0 and r.stdout.strip():
+            return json.loads(r.stdout)
+    except Exception:
+        pass
+    return None
+
+
+def fast_latest_report():
+    """菜单用：缓存优先（今天过期也先用旧值，后台构建负责换新）；完全没有才快速联网一次。"""
+    for off in (0, -1):
+        d = beijing_date(off)
+        blob = _cache_blob(f"report-{d}.json")
+        if blob:
+            return (blob.get("data") or {}).get("report") or None, d
+    for off in (0, -1):
+        d = beijing_date(off)
+        data = quick_fetch_json(f"{API}/dailies/{d}")
+        if data and data.get("report"):
+            try:
+                atomic_write(CACHE_DIR / f"report-{d}.json",
+                             json.dumps({"fetched_at": time.time(), "data": data}, ensure_ascii=False))
+            except Exception as e:
+                log_error(f"fast:report-{d}", e)
+            return data["report"], d
+    return None, beijing_date()
+
+
+def fast_hot():
+    """菜单用：热榜是唯一值得同步等的新鲜数据；过期就快速抓一次，失败用旧值。"""
+    blob = _cache_blob("hot-topics.json")
+    if blob and time.time() - blob.get("fetched_at", 0) < TTL["hot"]:
+        return blob["data"]
+    data = quick_fetch_json(f"{API}/hot-topics")
+    if data is not None:
+        try:
+            atomic_write(CACHE_DIR / "hot-topics.json",
+                         json.dumps({"fetched_at": time.time(), "data": data}, ensure_ascii=False))
+        except Exception as e:
+            log_error("fast:hot", e)
+        return data
+    return blob["data"] if blob else None
+
+
+# ── 后台构建：互斥锁 + 全并行抓取 + 变更跳写 ────────────────────────────────
+
+def spawn_build() -> None:
+    """派生后台构建（立即返回）。flock 保证同时只有一个真正干活。"""
+    try:
+        subprocess.Popen([sys.executable, os.path.realpath(__file__), "--build"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except Exception as e:
+        log_error("spawn_build", e)
+
+
+def build_all() -> None:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    lock = open(CACHE_DIR / "build.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return  # 已有构建在跑，直接退出
+    try:
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            f_day = ex.submit(fetch_report, beijing_date())
+            f_yday = ex.submit(fetch_report, beijing_date(-1))
+            f_hot = ex.submit(fetch_hot)
+            f_wk = ex.submit(fetch_period, "weekly")
+            f_mo = ex.submit(fetch_period, "monthly")
+            f_sec = ex.submit(fetch_security)
+            f_res = [ex.submit(cached_json, f"{API}/{s}-resets/recent",
+                               f"resets-{s}.json", TTL["resets"]) for s, _ in RESET_PRODUCTS]
+        report, date = f_day.result(), beijing_date()
+        if not report:
+            report, date = f_yday.result(), beijing_date(-1)
+        if report:
+            write_daily_page(report, date)   # 内部 fetch_security/fetch_period 均命中刚热的缓存
+        write_period_page("weekly")
+        write_period_page("monthly")
+        write_index()
+    except Exception as e:
+        log_error("build", e)
+    finally:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+        except Exception:
+            pass
 
 
 # ── HTML：样式 ───────────────────────────────────────────────────────────────
@@ -634,16 +758,24 @@ def render_index(periods: list[tuple[str, str, str]]) -> str:
                           f'<ul class="days">{"".join(rows)}</ul>')
 
     # 本地搜索索引：全部已归档页面的条目标题/摘要
+    # 14 天前的条目只保留标题（标题照样可搜，控制内嵌 JSON 随年月增长）
+    today0 = beijing_date()
     index = []
     for p in sorted(ARCHIVE_DIR.glob("????-??-??.html")):
         try:
             r = json.loads((CACHE_DIR / f"report-{p.stem}.json").read_text())["data"]["report"]
         except Exception:
             continue
+        try:
+            old = (datetime.strptime(today0, "%Y-%m-%d")
+                   - datetime.strptime(p.stem, "%Y-%m-%d")).days > 14
+        except ValueError:
+            old = False
         for sec in r.get("sections") or []:
             for it in sec.get("items") or []:
                 if it.get("title"):
-                    index.append({"t": it["title"], "s": (it.get("summary") or "")[:90],
+                    index.append({"t": it["title"],
+                                  "s": "" if old else (it.get("summary") or "")[:90],
                                   "d": p.stem, "p": p.name, "u": item_url(it), "i": it.get("id", "")})
     for fn, _, _ in periods:
         kind = "weekly" if "W" in fn else "monthly"
@@ -675,7 +807,7 @@ def render_index(periods: list[tuple[str, str, str]]) -> str:
 def write_daily_page(report: dict, date: str) -> Path:
     out = ARCHIVE_DIR / f"{date}.html"
     security = fetch_security() if date == beijing_date() else None
-    atomic_write(out, render_daily(report, date, security))
+    write_if_changed(out, render_daily(report, date, security))
     return out
 
 
@@ -685,7 +817,7 @@ def write_period_page(kind: str) -> str | None:
         return None
     key = period_key(report)
     if key:
-        atomic_write(ARCHIVE_DIR / f"{key}.html", render_period(report, kind))
+        write_if_changed(ARCHIVE_DIR / f"{key}.html", render_period(report, kind))
     return key
 
 
@@ -699,7 +831,7 @@ def write_index() -> None:
                 periods.append((key, f"{label} · {key}", r.get("headline") or ""))
         except Exception:
             pass
-    atomic_write(ARCHIVE_DIR / "index.html", render_index(periods))
+    write_if_changed(ARCHIVE_DIR / "index.html", render_index(periods))
 
 
 # ── SwiftBar 菜单 ────────────────────────────────────────────────────────────
@@ -861,6 +993,7 @@ def main() -> None:
     ap.add_argument("--refresh-security", action="store_true", help="强制刷新安全追踪")
     ap.add_argument("--mark-opened", metavar="DATE", help="标记某日日报已读（清菜单角标）")
     ap.add_argument("--notify", action="store_true", help="日报已发布则发系统通知（launchd 定时调用）")
+    ap.add_argument("--build", action="store_true", help="后台构建：并行抓取+写页面（菜单路径派生）")
     args = ap.parse_args()
 
     if args.mark_opened:
@@ -869,6 +1002,10 @@ def main() -> None:
 
     if args.notify:
         notify_daily()
+        return
+
+    if args.build:
+        build_all()
         return
 
     if args.refresh_security:
@@ -901,33 +1038,29 @@ def main() -> None:
         print(f"backfill: {ok} ok, missing: {', '.join(miss) or '-'}")
         return
 
-    # 常规模式（SwiftBar 每 30 分钟调）：取数 → 页面 → 菜单
-    error = None
-    latest = load_latest_report()
-    report, date = latest if latest else (None, beijing_date())
-    html_path = None
-    try:
-        if report:
-            html_path = write_daily_page(report, date)
-        write_period_page("weekly")
-        write_period_page("monthly")
-        write_index()
-    except Exception as e:
-        log_error("pages", e)
-        error = error or "页面生成异常（菜单不受影响）"
-
-    if not args.swiftbar:
+    # 菜单快路径：只读缓存（至多一次热榜短抓取），零写盘；
+    # 页面/索引由派生的后台构建负责（flock 互斥 + 并行抓取）
+    if args.swiftbar:
+        try:
+            report, date = fast_latest_report()
+            hot = fast_hot()
+            resets = {s: read_cache(f"resets-{s}.json") for s, _ in RESET_PRODUCTS}
+            resets = {k: v for k, v in resets.items() if v}
+            try:  # security-state.json 是裸状态（无 data 壳），单独读
+                security = json.loads(SECURITY_STATE.read_text())
+            except Exception:
+                security = None
+            html_path = ARCHIVE_DIR / f"{date}.html"
+            spawn_build()
+            error = None if report else "aihot.news 不可达或当日报告未发布"
+            print(render_menu(report, date, html_path, error, security, hot, resets))
+        except Exception as e:  # 菜单兜底：任何异常都不能让菜单栏空白
+            log_error("menu", e)
+            print("📰\n---\n菜单生成异常（详见 errors.log） | color=#FF3B30\n---\n立即刷新 | refresh=true terminal=false")
         return
-    try:
-        security = fetch_security() or None
-        hot = fetch_hot()
-        resets = fetch_resets()
-        if report is None:
-            error = error or "aihot.news 不可达或当日报告未发布"
-        print(render_menu(report, date, html_path, error, security, hot, resets))
-    except Exception as e:  # 菜单兜底：任何异常都不能让菜单栏空白
-        log_error("menu", e)
-        print("📰\n---\n菜单生成异常（详见 errors.log） | color=#FF3B30\n---\n立即刷新 | refresh=true terminal=false")
+
+    # 其他直接调用（无参数）：做一次完整构建
+    build_all()
 
 
 if __name__ == "__main__":

@@ -19,14 +19,24 @@
 
 ```
 aihot.news API ──┐
-GitHub API ──────┴─▶ aihot-report.py（取数 + 磁盘缓存 + 渲染）
+GitHub API ──────┴─▶ aihot-report.py
+                        ├─ 菜单快路径 --swiftbar：只读缓存渲染，零写盘，<100ms
+                        │    └─ 派生后台 --build：flock 互斥 + 全并行抓取 + 变更跳写
                         ├─▶ ~/Documents/AI日报/*.html   阅读页/归档/搜索
-                        └─▶ SwiftBar 菜单（--swiftbar 模式，30 分钟）
-                                    └─ 点击「打开今日日报」→ 清未读角标
+                        └─▶ SwiftBar 菜单（30 分钟 + refreshOnOpen 即点即新）
 launchd（08:15/45 + 09:15）─▶ --notify ─▶ macOS 原生通知（哨兵去重）
 ```
 
 分层设计：**数据层/阅读层纯 Python + curl + HTML，可移植；仅触达层（SwiftBar/launchd/osascript）绑定 macOS**。
+
+**性能设计**（实测，M 系列 + 正常网络）：
+
+| 交互 | 耗时 | 手段 |
+|---|---|---|
+| 点开菜单（缓存热） | ~55ms | 快路径零写盘、零网络 |
+| 点开菜单（TTL 全过期） | ~0.2s | 只同步等 1 个热榜短抓取（3s 超时），其余用旧值 |
+| 点「打开今日日报」 | ~0.14s | 纯 shell，浏览器先行，清角标后台化 |
+| 后台构建 | 异步 | 8 路 curl 并行（原为串行）、内容未变跳写、14 天前条目索引只留标题控增长 |
 
 ## 快速开始
 
