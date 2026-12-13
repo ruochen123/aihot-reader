@@ -3,6 +3,7 @@
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
 ## 2026-12-13
+- style: 菜单图标回归（10分区 SF Symbol）+ 安全追踪苹果语义色活性圆点（circle.fill 绿/橙/红 per 子项，附图例行）——先前灰行根因为 SwiftBar 增量损坏（有自愈），sfimage 无辜
 - fix: 定位大面积灰行根因——SwiftBar 2.1.1 增量菜单更新损坏渲染（源码 configureAction 证实输出侧无死行）；菜单加「重启 SwiftBar」一键自愈 + launchd 每日 08:05 全量重建
 - style: HTML 注入克制 accent 系统（分区 accent 签+计数、kicker、快讯点、卡片标签、★星数前景强调）；菜单回退纯文字分区（sfimage 渲染不可控且与灰行相关），所有子行保证有动作（含额度重置行），修复无链接条目灰行兜底
 - style: 菜单全面 SF Symbol 化（9分区 flame/sparkles/bolt/brain/shippingbox/newspaper/doc.text/lightbulb/shield/arrow.clockwise）+ 活信息优先排序（热榜→要点→快讯→分类）；HTML 去 emoji 极简化（分区纯字排+计数、安全元信息转纯文本、活性点 ●◐○）
