@@ -449,14 +449,15 @@ def enrich_candidates(cands: dict, articles: list):
             d = http_get_json(f"https://api.github.com/repos/{repo}")
             if d is None or "stargazers_count" not in d:
                 state[repo] = {"dead": True, "checked_at": time.time()}
-            else:
-                state[repo] = {"checked_at": time.time(), "stars": d["stargazers_count"],
-                               "pushed": (d.get("pushed_at") or "")[:10],
-                               "description": d.get("description") or "",
-                               "mentions": mentions[:5], "origin": "news"}
+                continue
+            info = {"checked_at": time.time(), "stars": d["stargazers_count"],
+                    "pushed": (d.get("pushed_at") or "")[:10],
+                    "description": d.get("description") or "",
+                    "mentions": mentions[:5], "origin": "news"}
+            state[repo] = info
         elif "origin" not in info:
             info["origin"] = "news"
-        info["mentions"] = mentions[:5]
+        info["mentions"] = mentions[:5]  # info 此时必为 state 中的实际条目
     for info in state.values():  # 历史条目补 origin（字段晚于首版引入）
         if "stars" in info and not info.get("origin"):
             info["origin"] = "news"
@@ -664,6 +665,10 @@ def build_all() -> None:
             build_discover_page()            # 先发现后索引，归档页才能带上入口
         except Exception as e2:
             log_error("discover", e2)
+        try:
+            housekeep()
+        except Exception as e2:
+            log_error("housekeep", e2)
         write_index()
     except Exception as e:
         log_error("build", e)
@@ -1431,6 +1436,49 @@ def render_index(periods: list[tuple[str, str, str]]) -> str:
             + "".join(month_html)
             + f"<script>{js}</script>")
     return _page("AI 日报归档", body)
+
+
+# ── 本地数据治理：有意的归档永久保留，缓存类按期回收 ────────────────────────
+
+RETENTION = {
+    "story_page": 14,        # 事件页：热榜滚动，14 天前的没人看
+    "story_cache": 14,
+    "notified": 30,          # 早报哨兵
+    "discover_max": 200,     # 发现候选池封顶（dead 项优先淘汰）
+}
+
+
+def housekeep() -> None:
+    now = time.time()
+
+    def _prune(base: Path, pattern: str, days: int):
+        cutoff = now - days * 86400
+        try:
+            for p in base.glob(pattern):
+                if p.stat().st_mtime < cutoff:
+                    p.unlink()
+        except Exception as e:
+            log_error(f"housekeep:{pattern}", e)
+
+    _prune(ARCHIVE_DIR, "story-*.html", RETENTION["story_page"])
+    _prune(CACHE_DIR, "story-*.json", RETENTION["story_cache"])
+    _prune(CACHE_DIR, "notified-*", RETENTION["notified"])
+
+    try:  # 候选池封顶：dead 优先淘汰，其余按最后提及时间保新
+        st = json.loads(DISCOVER_CACHE.read_text())
+        articles = st.pop("_articles", None)
+        entries = [(k, v) for k, v in st.items()]
+        dead = [(k, v) for k, v in entries if v.get("dead")]
+        alive = sorted((kv for kv in entries if not kv.get("dead")),
+                       key=lambda kv: min((m.get("d") or "0") for m in (kv[1].get("mentions") or [{"d": "9"}])),
+                       reverse=True)
+        keep = dict(alive[: RETENTION["discover_max"]]) + dict(dead[-20:])
+        if articles:
+            keep["_articles"] = articles
+        if keep != st:  # 内容比较（len 会把 _articles 的有无误判成变化）
+            atomic_write(DISCOVER_CACHE, json.dumps(keep, ensure_ascii=False, indent=1))
+    except Exception:
+        pass
 
 
 # ── HTML：落盘编排 ───────────────────────────────────────────────────────────
