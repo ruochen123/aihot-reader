@@ -1551,7 +1551,7 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
     # 热榜
     hot_items = (hot or {}).get("items") or []
     if hot_items:
-        lines += ["---", f"实时热榜 · {len(hot_items)} | size=13 sfimage=flame"]
+        lines += ["---", f":flame: 实时热榜 · {len(hot_items)} | size=13 sfcolor=indigo,mediumpurple"]
         for it in hot_items:
             title = sb_trunc(sb_clean(it.get("title", "")), 52)
             sid = it.get("storyPublicId") or ""
@@ -1583,19 +1583,19 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
 
     highlights = report.get("highlights") or []
     if highlights:
-        lines += ["---", f"今日要点 · {len(highlights)} | size=13 sfimage=sparkles"]
+        lines += ["---", f":sparkles: 今日要点 · {len(highlights)} | size=13 sfcolor=indigo,mediumpurple"]
         children(highlights)
     flashes = report.get("flashes") or []
     if flashes:
-        lines += ["---", f"快讯 · {len(flashes)} | size=13 sfimage=bolt"]
+        lines += ["---", f":bolt: 快讯 · {len(flashes)} | size=13 sfcolor=indigo,mediumpurple"]
         children(flashes, flash=True)
     for sec in report.get("sections") or []:
         items = sec.get("items") or []
         if not items:
             continue
         label = sec.get("label", "")
-        lines += ["---", f"{label} · {len(items)} | size=13 "
-                         f"sfimage={MENU_SF.get(label, 'list.bullet')}"]
+        lines += ["---", f":{MENU_SF.get(label, 'list.bullet')}: {label} · {len(items)} "
+                         f"| size=13 sfcolor=indigo,mediumpurple"]
         children(items)
 
     # 安全追踪
@@ -1608,17 +1608,17 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
         except Exception:
             pass
         prev = {s["repo"]: s["stars"] for s in (security or {}).get("prev", [])}
-        lines += ["---", f"安全追踪 · {len(current)} | size=13 sfimage=shield"]
+        lines += ["---", f":shield: 安全追踪 · {len(current)} | size=13 sfcolor=indigo,mediumpurple"]
         for cur in current:
             name = sb_trunc(sb_clean(projects.get(cur["repo"], {}).get("name", cur["repo"])), 36)
             diff = cur["stars"] - prev.get(cur["repo"], cur["stars"])
             days = (beijing_now().replace(tzinfo=None)
                     - datetime.strptime(cur["pushed"], "%Y-%m-%d")).days
             # 苹果语义色活性圆点：绿=3 天内推送 / 橙=14 天内 / 红=更久
-            dot_hex = "34C759" if days <= 3 else ("FF9F0A" if days <= 14 else "FF453A")
-            title = f"{name} ★{cur['stars']}" + (f" +{diff}" if diff > 0 else "")
+            dot_name = "green" if days <= 3 else ("orange" if days <= 14 else "red")
+            title = f":circle.fill: {name} ★{cur['stars']}" + (f" +{diff}" if diff > 0 else "")
             url = projects.get(cur["repo"], {}).get("url") or f"https://github.com/{cur['repo']}"
-            lines.append(f"--{title} | href={url} sfimage=circle.fill sfcolor={dot_hex}")
+            lines.append(f"--{title} | href={url} sfcolor={dot_name}")
         lines.append("--活性灯：绿 3 天内有推送 · 橙 14 天内 · 红 更久 | color=#98989d size=11")
         checked = datetime.fromtimestamp((security or {}).get("fetched_at", 0)).strftime("%m/%d")
         lines.append(f"--上次检查 {checked} · 每 3 天更新 | color=#98989d size=11")
@@ -1630,7 +1630,7 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
 
     # 额度重置
     if resets:
-        lines += ["---", "额度重置 | size=13 sfimage=arrow.clockwise"]
+        lines += ["---", ":arrow.clockwise: 额度重置 | size=13 sfcolor=indigo,mediumpurple"]
         for slug, name in RESET_PRODUCTS:
             events = (resets.get(slug) or {}).get("events") or []
             if events:
