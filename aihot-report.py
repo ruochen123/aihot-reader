@@ -46,8 +46,6 @@ TTL = {  # 秒；注意 API 限额：每 IP 每小时 150 次（与浏览器共�
 }
 RESET_PRODUCTS = [("codex", "Codex"), ("claude", "Claude"),
                   ("antigravity", "Antigravity"), ("grok-bot", "Grok Bot")]
-EMOJI = {"模型发布/更新": "🧠", "产品发布/更新": "🛠️", "行业动态": "📊",
-         "论文研究": "📄", "技巧与观点": "💡"}
 
 
 # ── 基础工具 ─────────────────────────────────────────────────────────────────
@@ -505,19 +503,19 @@ def build_discover_page():
     parts = [
         '<nav class="top"><a href="index.html">归档</a><span class="grow"></span></nav>',
         '<header class="hero"><p class="kicker">DISCOVERY</p>'
-        '<h1>🔎 安全项目发现</h1></header>',
+        '<h1>安全项目发现</h1></header>',
         '<div class="lead"><p>两条雷达合流：<b>📣 新闻溯源</b>——打捞最近 14 天 AIHOT 日报中的安全条目、'
-        '顺原文提取 GitHub 仓库（代表"正在被讨论"）；<b>🔎 GitHub 探索</b>——每周主题搜索 '
+        '顺原文提取 GitHub 仓库（代表"正在被讨论"）；<b>GitHub 探索</b>——每周主题搜索 '
         'ai-security / llm-security / red-teaming 等方向的活跃上升仓库（代表"正在崛起"）。'
         '按热度 × 提及 × 活跃度排序。<b>发现是自动的，入选是人工的</b>——看好哪个，展开它的 '
         'JSON 追加到 <code>~/bin/ai-security-projects.json</code> 的 <code>projects</code> 数组，'
         '下个周期（或点菜单「刷新安全数据」）即纳入追踪。</p></div>',
     ]
-    ORIGIN_BADGE = {"news": "📣 新闻溯源", "gh": "🔎 GitHub 探索", "news+gh": "📣+🔎 双信源"}
+    ORIGIN_BADGE = {"news": "新闻溯源", "gh": "GitHub 探索", "news+gh": "双信源"}
     for rank, (score, repo, info) in enumerate(ranked, 1):
-        chips = [f'<span class="chip">⭐ {info["stars"]}</span>']
+        chips = [f'<span class="chip">★ {info["stars"]}</span>']
         if info.get("pushed"):
-            chips.append(f'<span class="chip">🕐 {info["pushed"]}</span>')
+            chips.append(f'<span class="chip">推送 {info["pushed"]}</span>')
         if info.get("origin"):
             chips.append(f'<span class="chip">{ORIGIN_BADGE.get(info["origin"], "")}</span>')
         n_mention = len(info.get("mentions") or [])
@@ -799,13 +797,13 @@ def render_story(story: dict) -> str:
     if story.get("sourceCount"):
         chips.append(f'<span class="chip">📣 {story["sourceCount"]} 源</span>')
     if story.get("reportCount"):
-        chips.append(f'<span class="chip">📄 {story["reportCount"]} 篇报道</span>')
+        chips.append(f'<span class="chip">{story["reportCount"]} 篇报道</span>')
     if story.get("firstReportAt"):
         chips.append(f'<span class="chip">{story["firstReportAt"][:10]} → '
                      f'{(story.get("latestAt") or "")[:10]}</span>')
     if chips:
         body.append(f'<div class="meta" style="margin:1rem 0">{"".join(chips)}</div>')
-    body.append(f'<h2 class="sec">🕐 报道时间线<span class="n">{len(reports)}</span></h2>')
+    body.append(f'<h2 class="sec">报道时间线<span class="n">{len(reports)}</span></h2>')
     for rp in reports:
         url, title = item_url(rp), e(rp.get("title") or "")
         t = (f'<a class="t" href="{e(url)}">{title}</a>' if url
@@ -846,13 +844,13 @@ def build_categories_page() -> bool:
     e = html.escape
     parts = ['<nav class="top"><a href="index.html">归档</a><span class="grow"></span></nav>',
              '<header class="hero"><p class="kicker">CATEGORIES</p>'
-             '<h1>🗂 分类时间线 <span class="date">最近 7 天全列表</span></h1></header>',
+             '<h1>分类时间线 <span class="date">最近 7 天全列表</span></h1></header>',
              '<div class="lead"><p>不进日报的精选条目也在这里——按分类看最近 7 天的全部精选，'
              '与日报互补（日报是编辑精选，本页是全量时间线）。每 12 小时更新。</p></div>']
     for label, items in sections:
         if not items:
             continue
-        parts.append(f'<h2 class="sec">{EMOJI.get(label, "📌")} {label}<span class="n">{len(items)}</span></h2>')
+        parts.append(f'<h2 class="sec">{label}<span class="n">{len(items)}</span></h2>')
         for it in items:
             url, title = item_url(it), e(it.get("title") or "")
             t = (f'<a class="t" href="{e(url)}">{title}</a>' if url
@@ -941,12 +939,12 @@ def build_trends_page(items) -> bool:
         span = f"{dates[0]} → {dates[-1]}"
     body = ('<nav class="top"><a href="index.html">归档</a><span class="grow"></span></nav>'
             '<header class="hero"><p class="kicker">TRENDS · 本地计算</p>'
-            '<h1>📊 趋势洞察</h1></header>'
+            '<h1>趋势洞察</h1></header>'
             f'<div class="lead"><p>基于本地精选镜像（{len(items)} 条 · {span}）计算，'
             '零 API 成本。公司热度按标题提及统计（30 天窗口）。</p></div>'
-            + ('<h2 class="sec">🏢 公司热度 · 30 天</h2>' + bars(company_rows, cmax) if company_rows else "")
-            + ('<h2 class="sec">🗂 分类分布 · 30 天</h2>' + bars(cat_rows, max(n for _, n in cat_rows)) if cat_rows else "")
-            + ('<h2 class="sec">📈 周收录量 · 12 周</h2>' + bars(wk_rows, wmax) if wk_rows else "")
+            + ('<h2 class="sec">公司热度 · 30 天</h2>' + bars(company_rows, cmax) if company_rows else "")
+            + ('<h2 class="sec">分类分布 · 30 天</h2>' + bars(cat_rows, max(n for _, n in cat_rows)) if cat_rows else "")
+            + ('<h2 class="sec">周收录量 · 12 周</h2>' + bars(wk_rows, wmax) if wk_rows else "")
             + '<footer>镜像由 /selected snapshot+changes 维护，每日增量同步</footer>')
     write_if_changed(ARCHIVE_DIR / "trends.html", _page("趋势洞察", body))
     return True
@@ -1126,7 +1124,7 @@ def _sections_html(report: dict) -> tuple[str, int]:
         if not items:
             continue
         label = sec.get("label", "")
-        parts.append(f'<h2 class="sec">{EMOJI.get(label, "📌")} {e(label)}'
+        parts.append(f'<h2 class="sec">{e(label)}'
                      f'<span class="n">{len(items)}</span></h2>')
         for it in items:
             idx += 1
@@ -1159,7 +1157,7 @@ def _flashes_html(report: dict) -> tuple[str, int]:
         t = f'<a href="{e(url)}">{title}</a>' if url else title
         src = f'<span class="src">{e(item_source(f))}</span>' if item_source(f) else ""
         rows.append(f'<li><span class="dot">·</span><span>{t}</span>{src}</li>')
-    return (f'<h2 class="sec">⚡ 快讯<span class="n">{len(flashes)}</span></h2>'
+    return (f'<h2 class="sec">快讯<span class="n">{len(flashes)}</span></h2>'
             f'<ul class="flashes">{"".join(rows)}</ul>'), len(flashes)
 
 
@@ -1181,25 +1179,23 @@ def _security_html(state) -> str:
         total_new += diff
         days = (beijing_now().replace(tzinfo=None)
                 - datetime.strptime(cur["pushed"], "%Y-%m-%d")).days
-        status = "🟢" if days <= 3 else ("🟡" if days <= 14 else "🔴")
-        chips = [f'<span class="chip">⭐ {cur["stars"]}'
-                 + (f' <b class="stars">+{diff}</b>' if diff > 0 else "") + "</span>",
-                 f'<span class="chip">🍴 {cur["forks"]}</span>',
-                 f'<span class="chip">📝 {cur["issues"]}</span>',
-                 f'<span class="chip">🕐 {cur["pushed"]}</span>']
+        status = "●" if days <= 3 else ("◐" if days <= 14 else "○")
+        meta = (f'★ {cur["stars"]}'
+                + (f' <b class="stars">+{diff}</b>' if diff > 0 else "")
+                + f' · fork {cur["forks"]} · issues {cur["issues"]} · 推送 {cur["pushed"]}')
         if cur.get("release") and cur["release"] != "N/A":
-            chips.append(f'<span class="chip">🏷️ {e(cur["release"])}</span>')
+            meta += f' · {e(cur["release"])}' 
         desc = e(proj.get("description", ""))
         rows.append(
             f'<div class="item"><span class="num">{status}</span><div class="body">'
             f'<a class="t" href="{e(url)}">{e(name)}</a>'
-            f'<div class="meta">{"".join(chips)}</div>'
+            f'<div class="meta">{meta}</div>'
             + (f"<p>{desc}</p>" if desc else "")
             + "</div></div>")
     checked = datetime.fromtimestamp(state.get("fetched_at", 0)).strftime("%m/%d")
     note = (f"共 {len(rows)} 个项目 · 本期新增 {total_new} stars · {checked} 检查 · 每 3 天更新"
             + (f" · ⚠️ {len(state['errors'])} 个拉取失败" if state.get("errors") else ""))
-    return (f'<h2 class="sec">🔐 安全项目追踪<span class="n">{len(rows)}</span></h2>'
+    return (f'<h2 class="sec">安全项目追踪<span class="n">{len(rows)}</span></h2>'
             + "".join(rows) + f'<footer style="margin-top:.6rem">{note}</footer>')
 
 
@@ -1215,17 +1211,17 @@ def render_daily(report: dict, date: str, security_state=None) -> str:
     lead = report.get("lead") or {}
     if lead.get("leadParagraph") or lead.get("title"):
         body.append('<div class="lead">'
-                    + (f'<p class="headline">📌 {e(lead["title"])}</p>' if lead.get("title") else "")
+                    + (f'<p class="headline">{e(lead["title"])}</p>' if lead.get("title") else "")
                     + (f"<p>{e(lead.get('leadParagraph', ''))}</p>" if lead.get("leadParagraph") else "")
                     + "</div>")
     highlights = report.get("highlights") or []
     if highlights:
-        body.append(f'<h2 class="sec">✨ 今日要点<span class="n">{len(highlights)}</span></h2>')
+        body.append(f'<h2 class="sec">今日要点<span class="n">{len(highlights)}</span></h2>')
         for it in highlights:
             url, title = item_url(it), e(it.get("title", ""))
             t = (f'<a class="t" href="{e(url)}">{title}</a>' if url
                  else f'<span class="t">{title}</span>')
-            body.append(f'<div class="item" data-id="{e(it.get("id", ""))}"><span class="num">✨</span>'
+            body.append(f'<div class="item" data-id="{e(it.get("id", ""))}"><span class="num">·</span>'
                         f'<div class="body">{t}</div></div>')
     sec_html, n_sec = _sections_html(report)
     flash_html, n_flash = _flashes_html(report)
@@ -1250,7 +1246,7 @@ def render_period(report: dict, kind: str) -> str:
             f'<h1>AI 热点{word} <span class="date">{key}</span></h1></header>']
     if report.get("headline") or report.get("overview"):
         body.append('<div class="lead">'
-                    + (f'<p class="headline">📌 {e(report["headline"])}</p>' if report.get("headline") else "")
+                    + (f'<p class="headline">{e(report["headline"])}</p>' if report.get("headline") else "")
                     + (f"<p>{e(report.get('overview', ''))}</p>" if report.get("overview") else "")
                     + "</div>")
     sec_html, n = _sections_html(report)
@@ -1420,11 +1416,11 @@ def render_index(periods: list[tuple[str, str, str]]) -> str:
                 .replace("__SHARD_MANIFEST__", _js(manifest)))
     extra_nav = []
     if DISCOVER_PAGE.exists():
-        extra_nav.append('<a href="discover.html">🔎 项目发现</a>')
+        extra_nav.append('<a href="discover.html">项目发现</a>')
     if (ARCHIVE_DIR / "trends.html").exists():
-        extra_nav.append('<a href="trends.html">📊 趋势</a>')
+        extra_nav.append('<a href="trends.html">趋势</a>')
     if (ARCHIVE_DIR / "categories.html").exists():
-        extra_nav.append('<a href="categories.html">🗂 分类</a>')
+        extra_nav.append('<a href="categories.html">分类</a>')
     body = ('<nav class="top"><span>AI HOT · 本地归档</span><span class="grow"></span>'
             + "".join(extra_nav) + '</nav>'
             '<header class="hero"><p class="kicker">ARCHIVE</p>'
@@ -1502,7 +1498,7 @@ def write_period_page(kind: str) -> str | None:
 
 def write_index() -> None:
     periods = []
-    for kind, label in (("weekly", "🗓️ 本周回顾"), ("monthly", "📅 本月回顾")):
+    for kind, label in (("weekly", "本周回顾"), ("monthly", "本月回顾")):
         try:
             r = json.loads((CACHE_DIR / f"{kind}-latest.json").read_text())["data"]["report"]
             key = period_key(r)
@@ -1544,14 +1540,15 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
                            + len(report.get("flashes") or [])))
     # 图标：标题行写 :sf符号名: 语法，symbolize 默认开启会把它渲染成 SF Symbol
     # （sfimage= 只作用于下拉菜单项，状态栏标题行不认）
+    # 排版原则：活信息优先（热榜→要点→快讯→分类），动作沉底；分区用 SF Symbols
+    # （单色、字重统一、自动适配深浅色），不用 emoji（色彩杂、跨版本渲染不一致）。
     lines = [f":sparkles:{badge}", "---",
-             f"AI 热点日报 · {date[5:].replace('-', '/')}{fresh} | size=15 href={web}",
-             "热榜 · 周月报 · 额度重置 · 本地归档搜索 · 零 token | size=11 color=#98989d"]
+             f"AI 热点日报 · {date[5:].replace('-', '/')}{fresh} | size=14 href={web}"]
 
     # 热榜
     hot_items = (hot or {}).get("items") or []
     if hot_items:
-        lines += ["---", f"🔥 实时热榜 · {len(hot_items)} | size=13"]
+        lines += ["---", f"实时热榜 · {len(hot_items)} | size=13 sfimage=flame"]
         for it in hot_items:
             title = sb_trunc(sb_clean(it.get("title", "")), 52)
             sid = it.get("storyPublicId") or ""
@@ -1565,7 +1562,7 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
                 lines.append(f"--{it.get('rank', '')}. {title} · {it.get('sourceCount', 0)}源"
                              + (f" | href={url}" if url else ""))
 
-    # 要点 / 分类 / 快讯
+    # 要点 / 快讯 / 分类
     def children(rows, flash=False):
         for it in rows:
             title = sb_trunc(sb_clean(it.get("title", "")), 60)
@@ -1577,19 +1574,23 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
 
     highlights = report.get("highlights") or []
     if highlights:
-        lines += ["---", f"✨ 今日要点 · {len(highlights)} | size=13"]
+        lines += ["---", f"今日要点 · {len(highlights)} | size=13 sfimage=sparkles"]
         children(highlights)
+    flashes = report.get("flashes") or []
+    if flashes:
+        lines += ["---", f"快讯 · {len(flashes)} | size=13 sfimage=bolt"]
+        children(flashes, flash=True)
+    MENU_SF = {"模型发布/更新": "brain", "产品发布/更新": "shippingbox",
+               "行业动态": "newspaper", "论文研究": "doc.text",
+               "技巧与观点": "lightbulb"}
     for sec in report.get("sections") or []:
         items = sec.get("items") or []
         if not items:
             continue
         label = sec.get("label", "")
-        lines += ["---", f"{EMOJI.get(label, '📌')} {label} · {len(items)} | size=13"]
+        lines += ["---", f"{label} · {len(items)} | size=13 "
+                         f"sfimage={MENU_SF.get(label, 'list.bullet')}"]
         children(items)
-    flashes = report.get("flashes") or []
-    if flashes:
-        lines += ["---", f"⚡ 快讯 · {len(flashes)} | size=13"]
-        children(flashes, flash=True)
 
     # 安全追踪
     current = (security or {}).get("current") or []
@@ -1601,27 +1602,27 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
         except Exception:
             pass
         prev = {s["repo"]: s["stars"] for s in (security or {}).get("prev", [])}
-        lines += ["---", f"🔐 安全追踪 · {len(current)} | size=13"]
+        lines += ["---", f"安全追踪 · {len(current)} | size=13 sfimage=shield"]
         for cur in current:
             name = sb_trunc(sb_clean(projects.get(cur["repo"], {}).get("name", cur["repo"])), 36)
             diff = cur["stars"] - prev.get(cur["repo"], cur["stars"])
             days = (beijing_now().replace(tzinfo=None)
                     - datetime.strptime(cur["pushed"], "%Y-%m-%d")).days
-            dot = "🟢" if days <= 3 else ("🟡" if days <= 14 else "🔴")
-            title = f"{dot} {name} ⭐{cur['stars']}" + (f" +{diff}" if diff > 0 else "")
+            dot = "●" if days <= 3 else ("◐" if days <= 14 else "○")  # 单色活性点，替代彩色 emoji
+            title = f"{dot} {name} ★{cur['stars']}" + (f" +{diff}" if diff > 0 else "")
             url = projects.get(cur["repo"], {}).get("url") or f"https://github.com/{cur['repo']}"
             lines.append(f"--{title} | href={url}")
         checked = datetime.fromtimestamp((security or {}).get("fetched_at", 0)).strftime("%m/%d")
         lines.append(f"--上次检查 {checked} · 每 3 天更新 | color=#98989d")
         if DISCOVER_PAGE.exists():
-            lines.append(f"--🔎 新项目候选 | bash=/usr/bin/open param1={DISCOVER_PAGE} terminal=false")
+            lines.append(f"--新项目候选 | bash=/usr/bin/open param1={DISCOVER_PAGE} terminal=false")
         lines.append(f"--刷新安全数据 | bash={sys.executable} "
                      f"param1={os.path.realpath(__file__)} param2=--refresh-security "
                      f"terminal=false refresh=true")
 
     # 额度重置
     if resets:
-        lines += ["---", "⏱️ 额度重置 | size=13"]
+        lines += ["---", "额度重置 | size=13 sfimage=arrow.clockwise"]
         for slug, name in RESET_PRODUCTS:
             events = (resets.get(slug) or {}).get("events") or []
             if events:
@@ -1646,7 +1647,7 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
         except Exception:
             pass
     lines.append(f"归档 · 搜索 | bash=/usr/bin/open param1={ARCHIVE_DIR / 'index.html'} terminal=false")
-    for fname, label in (("trends.html", "📊 趋势洞察"), ("categories.html", "🗂 分类时间线")):
+    for fname, label in (("trends.html", "趋势洞察"), ("categories.html", "分类时间线")):
         p = ARCHIVE_DIR / fname
         if p.exists():
             lines.append(f"{label} | bash=/usr/bin/open param1={p} terminal=false")
