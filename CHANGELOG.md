@@ -3,6 +3,7 @@
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
 ## 2026-12-13
+- chore: 新增 CHANGELOG.md（git 历史生成存量）+ sync.sh 提交自动记入更新日志
 - sync: update from running system
 - aihot-reader: AI 热点菜单栏阅读器
 - chore: ignore __pycache__

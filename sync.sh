@@ -65,3 +65,5 @@ if [ $PUSH -eq 1 ]; then
 else
     echo "· 未推送（加 -p 参数可同时 push）"
 fi
+
+# changelog 机制验证标记
