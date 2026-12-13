@@ -645,6 +645,22 @@ def build_all() -> None:
         write_period_page("weekly")
         write_period_page("monthly")
         try:
+            sync_selected()                  # 精选镜像（snapshot 分页续传/changes 日增量）
+        except Exception as e2:
+            log_error("selected", e2)
+        try:
+            build_story_pages()              # 热榜 Top10 事件时间线（依赖 f_hot 已热）
+        except Exception as e2:
+            log_error("stories", e2)
+        try:
+            build_categories_page()
+        except Exception as e2:
+            log_error("categories", e2)
+        try:
+            build_trends_page(read_selected() or [])
+        except Exception as e2:
+            log_error("trends", e2)
+        try:
             build_discover_page()            # 先发现后索引，归档页才能带上入口
         except Exception as e2:
             log_error("discover", e2)
@@ -658,7 +674,280 @@ def build_all() -> None:
             pass
 
 
-# ── HTML：样式 ───────────────────────────────────────────────────────────────
+# ── 精选全集镜像（/selected snapshot+changes，覆盖 2017 至今全部精选条目）─────
+
+SELECTED_STATE = CACHE_DIR / "selected-state.json"
+SNAPSHOT_PAGE_CAP = 10          # 每次构建最多拉 10 页（1000/页），跨构建续传
+SELECTED_SYNC_TTL = 86400       # changes 增量每天一次
+SELECTED_STALE_RESET = 7 * 86400  # changes 连续失败 7 天 → 重做 snapshot
+
+CATEGORY_SLUGS = [("ai-models", "模型发布/更新"), ("ai-products", "产品发布/更新"),
+                  ("industry", "行业动态"), ("paper", "论文研究"), ("tip", "技巧与观点")]
+CATEGORIES_TTL = 43200          # 分类页数据 12 小时
+STORY_TTL = 86400               # 事件页每天随热榜刷新
+
+
+def sync_selected():
+    """镜像同步状态机：首启 snapshot 分页（跨构建续传）→ 完成 后转 changes 日增量。
+    返回镜像条目列表（可能为 None/部分）。minimal 字段恰好匹配分片"老条目仅标题"设计。"""
+    st = {}
+    try:
+        st = json.loads(SELECTED_STATE.read_text())
+    except Exception:
+        pass
+    if st.get("changes_failed_at") and time.time() - st["changes_failed_at"] > SELECTED_STALE_RESET:
+        st = {}  # changes 连续失败超 7 天，重做 snapshot
+    by_id = {x["id"]: x for x in st.get("items") or []}
+
+    try:
+        if st.get("nextPage"):
+            page, pulled = st["nextPage"], 0
+            while pulled < SNAPSHOT_PAGE_CAP:
+                d = http_get_json(f"{API}/selected/snapshot?limit=1000&fields=minimal&page={page}")
+                if not d:
+                    break
+                for it in d.get("items") or []:
+                    by_id[it["id"]] = it
+                pulled += 1
+                if not d.get("hasMore") or not d.get("nextPage"):
+                    st["cursor"], st["nextPage"] = d.get("cursor"), None
+                    st["synced_at"] = time.time()
+                    break
+                page = d["nextPage"]
+            else:
+                st["nextPage"] = page  # 未拉完，下个构建继续
+        elif st.get("cursor") is None:
+            d = http_get_json(f"{API}/selected/snapshot?limit=1000&fields=minimal")
+            if d:
+                for it in d.get("items") or []:
+                    by_id[it["id"]] = it
+                if d.get("hasMore") and d.get("nextPage"):
+                    st["nextPage"] = d["nextPage"]
+                else:
+                    st["cursor"], st["synced_at"] = d.get("cursor"), time.time()
+        elif time.time() - st.get("synced_at", 0) > SELECTED_SYNC_TTL:
+            d = http_get_json(f"{API}/selected/changes?cursor={st['cursor']}&limit=100")
+            if d:
+                for ch in d.get("changes") or []:
+                    item = ch.get("item") or {}
+                    op = (ch.get("op") or ch.get("type") or "").lower()
+                    cid = ch.get("id") or item.get("id")
+                    if ch.get("deleted") or op in ("delete", "removed"):
+                        by_id.pop(cid, None)
+                    elif item.get("id"):
+                        by_id[item["id"]] = {**by_id.get(item["id"], {}), **item}
+                st["cursor"] = d.get("cursor") or st["cursor"]
+                st["synced_at"] = time.time()
+                st["changes_failed_at"] = 0
+            else:
+                st["changes_failed_at"] = time.time()
+    except Exception as e:
+        log_error("selected:sync", e)
+
+    st["items"] = list(by_id.values())
+    try:
+        atomic_write(SELECTED_STATE, json.dumps(st, ensure_ascii=False))
+    except Exception as e:
+        log_error("selected:save", e)
+    return st.get("items") or None
+
+
+def read_selected():
+    try:
+        return json.loads(SELECTED_STATE.read_text()).get("items") or None
+    except Exception:
+        return None
+
+
+# ── 事件时间线（热榜 Top10 的 story 本地化）───────────────────────────────────
+
+def _story_fname(sid: str) -> str:
+    return f"story-{sid[:8]}"
+
+
+def build_story_pages() -> int:
+    """为当前热榜 Top10 拉取 story 并渲染本地事件页；返回生成数。"""
+    hot = read_cache("hot-topics.json") or {}
+    n = 0
+    for it in hot.get("items") or []:
+        sid = it.get("storyPublicId") or ""
+        if not sid:
+            continue
+        data = cached_json(f"{API}/stories/{sid}", f"{_story_fname(sid)}.json", STORY_TTL)
+        story = (data or {}).get("story")
+        if not story:
+            continue
+        write_if_changed(ARCHIVE_DIR / f"{_story_fname(sid)}.html", render_story(story))
+        n += 1
+    return n
+
+
+def render_story(story: dict) -> str:
+    e = html.escape
+    reports = story.get("reports") or []
+    body = ['<nav class="top"><a href="index.html">归档</a><span class="grow"></span></nav>',
+            '<header class="hero"><p class="kicker">STORY · 事件时间线</p>'
+            f'<h1>{e(story.get("title") or "")}</h1></header>']
+    if story.get("digest"):
+        body.append(f'<div class="lead"><p>{e(story["digest"]).replace(chr(10), "<br>")}</p></div>')
+    chips = []
+    if story.get("sourceCount"):
+        chips.append(f'<span class="chip">📣 {story["sourceCount"]} 源</span>')
+    if story.get("reportCount"):
+        chips.append(f'<span class="chip">📄 {story["reportCount"]} 篇报道</span>')
+    if story.get("firstReportAt"):
+        chips.append(f'<span class="chip">{story["firstReportAt"][:10]} → '
+                     f'{(story.get("latestAt") or "")[:10]}</span>')
+    if chips:
+        body.append(f'<div class="meta" style="margin:1rem 0">{"".join(chips)}</div>')
+    body.append(f'<h2 class="sec">🕐 报道时间线<span class="n">{len(reports)}</span></h2>')
+    for rp in reports:
+        url, title = item_url(rp), e(rp.get("title") or "")
+        t = (f'<a class="t" href="{e(url)}">{title}</a>' if url
+             else f'<span class="t">{title}</span>')
+        chips = []
+        if rp.get("publishedAt"):
+            chips.append(f'<span class="chip">{rp["publishedAt"][:16].replace("T", " ")}</span>')
+        if item_source(rp):
+            chips.append(f'<span class="chip">{e(item_source(rp))}</span>')
+        summary = e((rp.get("summary") or "").strip())
+        body.append(
+            f'<div class="item" data-id="{e(rp.get("id", ""))}"><span class="num">·</span>'
+            f'<div class="body">{t}'
+            + (f'<div class="meta">{"".join(chips)}</div>' if chips else "")
+            + (f"<p>{summary}</p>" if summary else "")
+            + "</div></div>")
+    web = ((story.get("links") or {}).get("aihot")) or "https://aihot.news"
+    body.append(f'<footer>数据来自 <a href="{e(web)}">aihot.news</a> 事件页 · 每天随热榜刷新</footer>')
+    return _page(f"事件 · {(story.get('title') or '')[:30]}", "".join(body))
+
+
+# ── 分类时间线页（/items 7 天窗口）───────────────────────────────────────────
+
+def build_categories_page() -> bool:
+    sections = []
+    for slug, label in CATEGORY_SLUGS:
+        data = cached_json(f"{API}/items?category={slug}&window=7d&mode=selected&limit=100",
+                           f"cat-{slug}.json", CATEGORIES_TTL)
+        items = [it for it in ((data or {}).get("items") or [])
+                 if not (it.get("title") or "").startswith("http")]
+        sections.append((label, items))
+    if not any(items for _, items in sections):
+        try:
+            (ARCHIVE_DIR / "categories.html").unlink()
+        except Exception:
+            pass
+        return False
+    e = html.escape
+    parts = ['<nav class="top"><a href="index.html">归档</a><span class="grow"></span></nav>',
+             '<header class="hero"><p class="kicker">CATEGORIES</p>'
+             '<h1>🗂 分类时间线 <span class="date">最近 7 天全列表</span></h1></header>',
+             '<div class="lead"><p>不进日报的精选条目也在这里——按分类看最近 7 天的全部精选，'
+             '与日报互补（日报是编辑精选，本页是全量时间线）。每 12 小时更新。</p></div>']
+    for label, items in sections:
+        if not items:
+            continue
+        parts.append(f'<h2 class="sec">{EMOJI.get(label, "📌")} {label}<span class="n">{len(items)}</span></h2>')
+        for it in items:
+            url, title = item_url(it), e(it.get("title") or "")
+            t = (f'<a class="t" href="{e(url)}">{title}</a>' if url
+                 else f'<span class="t">{title}</span>')
+            chips = []
+            if it.get("publishedAt"):
+                chips.append(f'<span class="chip">{it["publishedAt"][:10]}</span>')
+            if item_source(it):
+                chips.append(f'<span class="chip">{e(item_source(it))}</span>')
+            summary = e((it.get("summary") or "").strip())
+            parts.append(
+                f'<div class="item" data-id="{e(it.get("id", ""))}"><span class="num">·</span>'
+                f'<div class="body">{t}'
+                + (f'<div class="meta">{"".join(chips)}</div>' if chips else "")
+                + (f"<p>{summary}</p>" if summary else "")
+                + "</div></div>")
+    write_if_changed(ARCHIVE_DIR / "categories.html", _page("分类时间线", "".join(parts)))
+    return True
+
+
+# ── 本地趋势分析（镜像的免费衍生品）─────────────────────────────────────────
+
+COMPANY_ALIASES = [
+    ("OpenAI", ("openai", "chatgpt", "codex", "gpt-")), ("Anthropic", ("anthropic", "claude")),
+    ("Google", ("google", "gemini", "deepmind")), ("Meta", (" meta", "llama", "facebook")),
+    ("xAI", ("xai", "grok")), ("DeepSeek", ("deepseek",)), ("Mistral", ("mistral",)),
+    ("腾讯", ("腾讯", "混元")), ("阿里·通义", ("阿里", "qwen", "通义")),
+    ("字节·豆包", ("字节", "豆包", "doubao")), ("月之暗面·Kimi", ("kimi", "月之暗面")),
+    ("智谱·GLM", ("智谱", "glm-")), ("MiniMax", ("minimax",)),
+    ("微软", ("微软", "microsoft", "copilot")), ("英伟达", ("nvidia", "英伟达")),
+]
+
+
+def build_trends_page(items) -> bool:
+    if not items or len(items) < 100:
+        return False
+    today0 = datetime.strptime(beijing_date(), "%Y-%m-%d")
+
+    def days_ago(s):
+        try:
+            return (today0 - datetime.strptime((s or "")[:10], "%Y-%m-%d")).days
+        except ValueError:
+            return 9999
+
+    recent = [i for i in items if 0 <= days_ago(i.get("publishedAt")) <= 30]
+    # 公司热度（标题提及，30 天）
+    company_rows = []
+    for name, keys in COMPANY_ALIASES:
+        n = sum(1 for i in recent if any(k in (i.get("title") or "").lower() for k in keys))
+        if n:
+            company_rows.append((name, n))
+    company_rows.sort(key=lambda x: -x[1])
+    cmax = max((n for _, n in company_rows), default=1)
+    # 分类分布（30 天）
+    cat_cn = dict((slug, label) for slug, label in CATEGORY_SLUGS)
+    cat_rows = {}
+    for i in recent:
+        c = cat_cn.get(i.get("category")) or i.get("category") or "其他"
+        cat_rows[c] = cat_rows.get(c, 0) + 1
+    cat_rows = sorted(cat_rows.items(), key=lambda x: -x[1])
+    # 周趋势（12 周）
+    weeks = {}
+    for i in items:
+        d = days_ago(i.get("publishedAt"))
+        if 0 <= d < 84:
+            weeks[(d // 7)] = weeks.get(d // 7, 0) + 1
+    wk_rows = [(f"{7 * w} 天内", n) for w, n in sorted(weeks.items())]
+    wmax = max((n for _, n in wk_rows), default=1)
+    if not company_rows and not cat_rows:
+        return False
+
+    def bars(rows, mx, unit="条"):
+        out = []
+        for label, n in rows:
+            out.append(
+                f'<div style="display:flex;align-items:center;gap:.7rem;padding:.3rem 0">'
+                f'<span style="flex:none;width:6.5rem;font-size:.85rem;color:var(--muted)">{label}</span>'
+                f'<span style="height:.65rem;border-radius:99px;background:var(--accent);'
+                f'width:{max(3, int(n * 100 / mx))}%"></span>'
+                f'<span style="font-size:.8rem;color:var(--muted)">{n} {unit}</span></div>')
+        return "".join(out)
+
+    span = ""
+    dates = sorted((i.get("publishedAt") or "")[:10] for i in items if i.get("publishedAt"))
+    if dates:
+        span = f"{dates[0]} → {dates[-1]}"
+    body = ('<nav class="top"><a href="index.html">归档</a><span class="grow"></span></nav>'
+            '<header class="hero"><p class="kicker">TRENDS · 本地计算</p>'
+            '<h1>📊 趋势洞察</h1></header>'
+            f'<div class="lead"><p>基于本地精选镜像（{len(items)} 条 · {span}）计算，'
+            '零 API 成本。公司热度按标题提及统计（30 天窗口）。</p></div>'
+            + ('<h2 class="sec">🏢 公司热度 · 30 天</h2>' + bars(company_rows, cmax) if company_rows else "")
+            + ('<h2 class="sec">🗂 分类分布 · 30 天</h2>' + bars(cat_rows, max(n for _, n in cat_rows)) if cat_rows else "")
+            + ('<h2 class="sec">📈 周收录量 · 12 周</h2>' + bars(wk_rows, wmax) if wk_rows else "")
+            + '<footer>镜像由 /selected snapshot+changes 维护，每日增量同步</footer>')
+    write_if_changed(ARCHIVE_DIR / "trends.html", _page("趋势洞察", body))
+    return True
+
+
+
 
 CSS = """
 :root { color-scheme: light dark;
@@ -1094,6 +1383,20 @@ def render_index(periods: list[tuple[str, str, str]]) -> str:
                                         "d": fn, "p": fn + ".html", "u": item_url(it),
                                         "i": it.get("id", "")})
 
+    # 精选镜像并入分片：覆盖从未进日报的条目，全史搜索（按 id 去重，minimal 无摘要→仅标题）
+    seen_ids = {x["i"] for x in recent + periods_idx if x.get("i")}
+    for ym_ents in shards.values():
+        seen_ids.update(x["i"] for x in ym_ents if x.get("i"))
+    for it in (read_selected() or []):
+        iid, d = it.get("id"), (it.get("publishedAt") or "")[:10]
+        if not iid or len(d) != 10 or iid in seen_ids:
+            continue
+        seen_ids.add(iid)
+        shards.setdefault(d[:7], []).append(
+            {"t": it.get("title") or "", "s": "", "d": d,
+             "p": ((it.get("links") or {}).get("aihot") or ""),
+             "u": ((it.get("links") or {}).get("original") or ""), "i": iid})
+
     for ym, ents in shards.items():  # 分片落盘（变更跳写）+ 清理孤儿分片
         js = ('window.SEARCH_SHARDS = window.SEARCH_SHARDS || {};\n'
               f'window.SEARCH_SHARDS["{ym}"] = '
@@ -1110,9 +1413,15 @@ def render_index(periods: list[tuple[str, str, str]]) -> str:
     js = (INDEX_JS.replace("__RECENT_DATA__", _js(recent))
                 .replace("__PERIOD_DATA__", _js(periods_idx))
                 .replace("__SHARD_MANIFEST__", _js(manifest)))
+    extra_nav = []
+    if DISCOVER_PAGE.exists():
+        extra_nav.append('<a href="discover.html">🔎 项目发现</a>')
+    if (ARCHIVE_DIR / "trends.html").exists():
+        extra_nav.append('<a href="trends.html">📊 趋势</a>')
+    if (ARCHIVE_DIR / "categories.html").exists():
+        extra_nav.append('<a href="categories.html">🗂 分类</a>')
     body = ('<nav class="top"><span>AI HOT · 本地归档</span><span class="grow"></span>'
-            + ('<a href="discover.html">🔎 项目发现</a>' if DISCOVER_PAGE.exists() else "")
-            + '</nav>'
+            + "".join(extra_nav) + '</nav>'
             '<header class="hero"><p class="kicker">ARCHIVE</p>'
             '<h1>AI 热点日报 · 归档</h1></header>'
             + (f'<div class="period-cards">{cards}</div>' if cards else "")
@@ -1197,10 +1506,16 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
         lines += ["---", f"🔥 实时热榜 · {len(hot_items)} | size=13"]
         for it in hot_items:
             title = sb_trunc(sb_clean(it.get("title", "")), 52)
-            links = it.get("links") or {}
-            url = links.get("story") or links.get("aihot") or ""
-            lines.append(f"--{it.get('rank', '')}. {title} · {it.get('sourceCount', 0)}源"
-                         + (f" | href={url}" if url else ""))
+            sid = it.get("storyPublicId") or ""
+            local = ARCHIVE_DIR / f"{_story_fname(sid)}.html" if sid else None
+            if local and local.exists():  # 本地事件页优先（含 AI 综述+完整时间线）
+                lines.append(f"--{it.get('rank', '')}. {title} · {it.get('sourceCount', 0)}源"
+                             f" | bash=/usr/bin/open param1={local} terminal=false")
+            else:
+                links = it.get("links") or {}
+                url = links.get("story") or links.get("aihot") or ""
+                lines.append(f"--{it.get('rank', '')}. {title} · {it.get('sourceCount', 0)}源"
+                             + (f" | href={url}" if url else ""))
 
     # 要点 / 分类 / 快讯
     def children(rows, flash=False):
@@ -1283,6 +1598,10 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
         except Exception:
             pass
     lines.append(f"归档 · 搜索 | bash=/usr/bin/open param1={ARCHIVE_DIR / 'index.html'} terminal=false")
+    for fname, label in (("trends.html", "📊 趋势洞察"), ("categories.html", "🗂 分类时间线")):
+        p = ARCHIVE_DIR / fname
+        if p.exists():
+            lines.append(f"{label} | bash=/usr/bin/open param1={p} terminal=false")
     lines.append("---")
     lines.append("立即刷新 | refresh=true terminal=false")
     return "\n".join(lines)
