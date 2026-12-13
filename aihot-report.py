@@ -969,28 +969,51 @@ def render_period(report: dict, kind: str) -> str:
 
 
 INDEX_JS = """
-const SEARCH = __SEARCH_DATA__;
+const RECENT = __RECENT_DATA__;          // 最近 14 天全量（含摘要），内嵌
+const PERIODS = __PERIOD_DATA__;         // 最新周报/月报条目，内嵌
+const SHARD_MANIFEST = __SHARD_MANIFEST__; // 更早月份分片清单 [{m,n}]，新→旧，按需加载
+window.SEARCH_SHARDS = window.SEARCH_SHARDS || {};
+const loaded = new Set();
 const box = document.getElementById('search');
 const out = document.getElementById('results');
 const meta = document.getElementById('search-meta');
-box.addEventListener('input', () => {
+
+function dataset() {
+  let all = RECENT.concat(PERIODS);
+  for (const m of loaded) all = all.concat(window.SEARCH_SHARDS[m] || []);
+  return all;
+}
+function loadNextShard() {
+  const next = SHARD_MANIFEST.find(s => !loaded.has(s.m));
+  if (!next) return;
+  loaded.add(next.m);  // 先占位防重复注入；加载失败也算处理过
+  const sc = document.createElement('script');
+  sc.src = 'search-' + next.m + '.js';
+  sc.onload = sc.onerror = () => render();
+  document.body.appendChild(sc);
+}
+function render() {
   const q = box.value.trim().toLowerCase();
   if (q.length < 2) { out.innerHTML = ''; meta.textContent = ''; return; }
-  const hits = SEARCH.filter(x => (x.t + ' ' + x.s).toLowerCase().includes(q)).slice(0, 50);
-  meta.textContent = hits.length ? `${hits.length} 条结果` : '';
+  const hits = dataset().filter(x => (x.t + ' ' + x.s).toLowerCase().includes(q)).slice(0, 50);
+  const total = SHARD_MANIFEST.length;
+  meta.textContent = (hits.length ? hits.length + ' 条结果 · ' : '')
+    + (total ? `已检索 最近14天 + ${loaded.size}/${total} 个历史分片` : '已检索 最近14天');
   out.innerHTML = hits.map(x =>
     `<li><a class="r-t" href="${x.p}">${x.t}</a>` +
     (x.u ? ` · <a class="r-m" href="${x.u}">原文</a>` : '') +
     `<div class="r-m">${x.d}</div>` +
     (x.s ? `<div class="r-m">${x.s}</div>` : '') + `</li>`
   ).join('') || '<li><div class="r-m">没有匹配的条目</div></li>';
-});
+  if (hits.length < 50 && SHARD_MANIFEST.some(s => !loaded.has(s.m))) loadNextShard();
+}
+box.addEventListener('input', render);
 document.addEventListener('keydown', ev => {
   if (ev.key === '/' && document.activeElement !== box) { ev.preventDefault(); box.focus(); }
 });
 try {
   const stars = new Set(JSON.parse(localStorage.getItem('aihot_star') || '[]'));
-  const later = SEARCH.filter(x => x.i && stars.has(x.i));
+  const later = dataset().filter(x => x.i && stars.has(x.i));
   const t = document.getElementById('later-title'), u = document.getElementById('later');
   if (later.length) {
     t.hidden = false;
@@ -1036,26 +1059,28 @@ def render_index(periods: list[tuple[str, str, str]]) -> str:
         month_html.append(f'<h3 class="month">{ym[:4]} 年 {int(ym[5:])} 月</h3>'
                           f'<ul class="days">{"".join(rows)}</ul>')
 
-    # 本地搜索索引：全部已归档页面的条目标题/摘要
-    # 14 天前的条目只保留标题（标题照样可搜，控制内嵌 JSON 随年月增长）
+    # 分片搜索索引：页面加载成本恒定。
+    # 最近 14 天全量内嵌（含摘要）；更早的按月写 search-YYYY-MM.js，
+    # 搜索时用 <script src> 懒加载（file:// 下 fetch 被禁而 script 标签可用）。
     today0 = beijing_date()
-    index = []
+    recent, shards, periods_idx = [], {}, []
     for p in sorted(ARCHIVE_DIR.glob("????-??-??.html")):
         try:
             r = json.loads((CACHE_DIR / f"report-{p.stem}.json").read_text())["data"]["report"]
         except Exception:
             continue
         try:
-            old = (datetime.strptime(today0, "%Y-%m-%d")
-                   - datetime.strptime(p.stem, "%Y-%m-%d")).days > 14
+            age = (datetime.strptime(today0, "%Y-%m-%d")
+                   - datetime.strptime(p.stem, "%Y-%m-%d")).days
         except ValueError:
-            old = False
+            age = 999
         for sec in r.get("sections") or []:
             for it in sec.get("items") or []:
-                if it.get("title"):
-                    index.append({"t": it["title"],
-                                  "s": "" if old else (it.get("summary") or "")[:90],
-                                  "d": p.stem, "p": p.name, "u": item_url(it), "i": it.get("id", "")})
+                if not it.get("title"):
+                    continue
+                entry = {"t": it["title"], "s": "" if age > 14 else (it.get("summary") or "")[:90],
+                         "d": p.stem, "p": p.name, "u": item_url(it), "i": it.get("id", "")}
+                (shards.setdefault(p.stem[:7], []) if age > 14 else recent).append(entry)
     for fn, _, _ in periods:
         kind = "weekly" if "W" in fn else "monthly"
         try:
@@ -1065,21 +1090,37 @@ def render_index(periods: list[tuple[str, str, str]]) -> str:
         for sec in r.get("sections") or []:
             for it in sec.get("items") or []:
                 if it.get("title"):
-                    index.append({"t": it["title"], "s": (it.get("summary") or "")[:90],
-                                  "d": fn, "p": fn + ".html", "u": item_url(it), "i": it.get("id", "")})
+                    periods_idx.append({"t": it["title"], "s": (it.get("summary") or "")[:90],
+                                        "d": fn, "p": fn + ".html", "u": item_url(it),
+                                        "i": it.get("id", "")})
 
-    data = json.dumps(index, ensure_ascii=False).replace("</", "<\\/")
+    for ym, ents in shards.items():  # 分片落盘（变更跳写）+ 清理孤儿分片
+        js = ('window.SEARCH_SHARDS = window.SEARCH_SHARDS || {};\n'
+              f'window.SEARCH_SHARDS["{ym}"] = '
+              + json.dumps(ents, ensure_ascii=False).replace("</", "<\\/") + ';\n')
+        write_if_changed(ARCHIVE_DIR / f"search-{ym}.js", js)
+    for stale in ARCHIVE_DIR.glob("search-????-??.js"):
+        if stale.stem[7:] not in shards:
+            stale.unlink()
+
+    manifest = sorted(({"m": ym, "n": len(e)} for ym, e in shards.items()),
+                      key=lambda x: x["m"], reverse=True)
+    def _js(obj):
+        return json.dumps(obj, ensure_ascii=False).replace("</", "<\\/")
+    js = (INDEX_JS.replace("__RECENT_DATA__", _js(recent))
+                .replace("__PERIOD_DATA__", _js(periods_idx))
+                .replace("__SHARD_MANIFEST__", _js(manifest)))
     body = ('<nav class="top"><span>AI HOT · 本地归档</span><span class="grow"></span>'
             + ('<a href="discover.html">🔎 项目发现</a>' if DISCOVER_PAGE.exists() else "")
             + '</nav>'
             '<header class="hero"><p class="kicker">ARCHIVE</p>'
             '<h1>AI 热点日报 · 归档</h1></header>'
             + (f'<div class="period-cards">{cards}</div>' if cards else "")
-            + '<input id="search" class="glass" type="search" placeholder="搜索标题 / 摘要…（本地索引，按 / 聚焦）" autocomplete="off">'
+            + '<input id="search" class="glass" type="search" placeholder="搜索标题 / 摘要…（本地索引，按 / 聚焦，历史分片自动按需加载）" autocomplete="off">'
             + '<p class="search-meta" id="search-meta"></p><ul id="results"></ul>'
             + '<h2 class="sec" id="later-title" hidden>⭐ 稍后读</h2><ul id="later" class="days"></ul>'
             + "".join(month_html)
-            + f"<script>{INDEX_JS.replace('__SEARCH_DATA__', data)}</script>")
+            + f"<script>{js}</script>")
     return _page("AI 日报归档", body)
 
 
