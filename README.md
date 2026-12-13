@@ -70,7 +70,7 @@ cd aihot-reader
 
 ## 自定义
 
-- **刷新频率**：插件文件名即周期，`ai-daily.30m.sh` → `ai-daily.1h.sh` / `ai-daily.10m.sh`，改完点菜单「立即刷新」
+- **刷新频率**：插件文件名即周期，默认 `ai-daily.1h.sh`（每小时，降低 SwiftBar 增量渲染损坏的触发频率）——改成 `ai-daily.30m.sh` / `ai-daily.2h.sh` 即换周期，改完点菜单「立即刷新」
 - **安全追踪清单**：编辑 `~/bin/ai-security-projects.json`（name / repo / description）
 - **条目分类 emoji**：`aihot-report.py` 顶部 `EMOJI` 字典
 - **菜单栏图标**：标题行 `:sparkles:` 换任意 [SF Symbol](https://developer.apple.com/sf-symbols/) 名
