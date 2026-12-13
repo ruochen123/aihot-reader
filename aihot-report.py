@@ -1656,6 +1656,11 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
             lines.append(f"{label} | bash=/usr/bin/open param1={p} terminal=false")
     lines.append("---")
     lines.append("立即刷新 | refresh=true terminal=false")
+    # SwiftBar 2.1.1 增量菜单更新在内容频繁变化时会周期性损坏渲染（大面积灰行），
+    # 全量重建（重启 app）可愈——给用户一个一键自愈入口
+    lines.append("菜单异常？重启 SwiftBar | bash=/bin/zsh param1=-c "
+                 "param2=\"killall SwiftBar || true; sleep 2; open -a SwiftBar\" "
+                 "terminal=false")
     return "\n".join(lines)
 
 
