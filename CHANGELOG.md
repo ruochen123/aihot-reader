@@ -3,6 +3,7 @@
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
 ## 2026-12-13
+- style: HTML 注入克制 accent 系统（分区 accent 签+计数、kicker、快讯点、卡片标签、★星数前景强调）；菜单回退纯文字分区（sfimage 渲染不可控且与灰行相关），所有子行保证有动作（含额度重置行），修复无链接条目灰行兜底
 - style: 菜单全面 SF Symbol 化（9分区 flame/sparkles/bolt/brain/shippingbox/newspaper/doc.text/lightbulb/shield/arrow.clockwise）+ 活信息优先排序（热榜→要点→快讯→分类）；HTML 去 emoji 极简化（分区纯字排+计数、安全元信息转纯文本、活性点 ●◐○）
 - fix+feat: 本地数据治理 housekeep——事件页/缓存14天、通知哨兵30天、发现候选池封顶200；修复发现引擎新仓库富化时 info=None 崩溃（双信源重构引入）
 - docs: 镜像/事件线/分类/趋势特性与预算说明

@@ -989,7 +989,7 @@ nav.top .grow { flex:1; }
 
 /* 头部 */
 header.hero { margin:2.6rem 0 0; }
-.kicker { font-size:.78rem; letter-spacing:.14em; color:var(--muted); margin:0 0 .5rem; }
+.kicker { font-size:.78rem; letter-spacing:.14em; color:var(--accent); margin:0 0 .5rem; font-weight:600; }
 h1 { font:600 clamp(1.6rem,4.5vw,2.1rem)/1.3 ui-serif,"Songti SC","Noto Serif CJK SC",Georgia,serif;
   margin:0; }
 h1 .date { color:var(--muted); font-weight:500; }
@@ -999,7 +999,10 @@ h1 .date { color:var(--muted); font-weight:500; }
 
 /* 分区 */
 h2.sec { display:flex; align-items:baseline; gap:.55rem; margin:2.8rem 0 .4rem;
-  font-size:.8rem; font-weight:600; letter-spacing:.1em; color:var(--muted); }
+  font-size:.8rem; font-weight:600; letter-spacing:.1em; color:var(--fg); }
+h2.sec::before { content:""; flex:none; width:.5rem; height:.5rem; border-radius:1.5px;
+  background:var(--accent); transform:translateY(-.12em); }
+h2.sec .n { color:var(--accent); font-weight:600; }
 h2.sec::after { content:""; flex:1; border-top:1px solid var(--line); transform:translateY(-.3em); }
 h2.sec .n { font-weight:400; letter-spacing:0; }
 
@@ -1035,7 +1038,7 @@ ul.flashes { list-style:none; margin:.4rem 0 0; padding:0; }
 ul.flashes li { display:flex; gap:.6rem; padding:.6rem 0; border-bottom:1px solid var(--line);
   font-size:.9rem; }
 ul.flashes li:last-child { border-bottom:none; }
-ul.flashes .dot { color:var(--muted); }
+ul.flashes .dot { color:var(--accent); }
 ul.flashes .src { color:var(--muted); font-size:.75rem; white-space:nowrap; }
 
 /* 归档首页 */
@@ -1043,7 +1046,7 @@ ul.flashes .src { color:var(--muted); font-size:.75rem; white-space:nowrap; }
   gap:.9rem; margin:1rem 0 0; }
 .period-card { display:block; padding:1rem 1.1rem; border-radius:14px; color:var(--fg); }
 .period-card:hover { text-decoration:none; border-color:color-mix(in srgb, var(--accent) 55%, transparent); }
-.period-card .k { font-size:.75rem; letter-spacing:.1em; color:var(--muted); }
+.period-card .k { font-size:.75rem; letter-spacing:.1em; color:var(--accent); font-weight:600; }
 .period-card .h { font:600 .95rem/1.5 ui-serif,"Songti SC",serif; margin:.3rem 0 0; }
 #search { width:100%; margin-top:2.2rem; padding:.7rem 1rem; font:inherit; font-size:.92rem;
   color:var(--fg); background:transparent; border:none;
@@ -1180,7 +1183,7 @@ def _security_html(state) -> str:
         days = (beijing_now().replace(tzinfo=None)
                 - datetime.strptime(cur["pushed"], "%Y-%m-%d")).days
         status = "●" if days <= 3 else ("◐" if days <= 14 else "○")
-        meta = (f'★ {cur["stars"]}'
+        meta = (f'<b style="color:var(--fg)">★ {cur["stars"]}</b>'
                 + (f' <b class="stars">+{diff}</b>' if diff > 0 else "")
                 + f' · fork {cur["forks"]} · issues {cur["issues"]} · 推送 {cur["pushed"]}')
         if cur.get("release") and cur["release"] != "N/A":
@@ -1548,7 +1551,7 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
     # 热榜
     hot_items = (hot or {}).get("items") or []
     if hot_items:
-        lines += ["---", f"实时热榜 · {len(hot_items)} | size=13 sfimage=flame"]
+        lines += ["---", f"实时热榜 · {len(hot_items)} | size=13"]
         for it in hot_items:
             title = sb_trunc(sb_clean(it.get("title", "")), 52)
             sid = it.get("storyPublicId") or ""
@@ -1569,27 +1572,26 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
             if flash and item_source(it):
                 title += f" — {sb_trunc(sb_clean(item_source(it)), 18)}"
             url = item_url(it)
-            # 参数必须在 | 之后：漏掉管道符会让 href 变成正文，菜单项失去动作而显示为灰色
-            lines.append(f"--{title}" + (f" | href={url}" if url else ""))
+            # 每行必须有动作（无动作=macOS 禁用灰）；链接缺失时兜底打开本地今日页
+            if url:
+                lines.append(f"--{title} | href={url}")
+            else:
+                lines.append(f"--{title} | bash=/usr/bin/open param1={html_path} terminal=false")
 
     highlights = report.get("highlights") or []
     if highlights:
-        lines += ["---", f"今日要点 · {len(highlights)} | size=13 sfimage=sparkles"]
+        lines += ["---", f"今日要点 · {len(highlights)} | size=13"]
         children(highlights)
     flashes = report.get("flashes") or []
     if flashes:
-        lines += ["---", f"快讯 · {len(flashes)} | size=13 sfimage=bolt"]
+        lines += ["---", f"快讯 · {len(flashes)} | size=13"]
         children(flashes, flash=True)
-    MENU_SF = {"模型发布/更新": "brain", "产品发布/更新": "shippingbox",
-               "行业动态": "newspaper", "论文研究": "doc.text",
-               "技巧与观点": "lightbulb"}
     for sec in report.get("sections") or []:
         items = sec.get("items") or []
         if not items:
             continue
         label = sec.get("label", "")
-        lines += ["---", f"{label} · {len(items)} | size=13 "
-                         f"sfimage={MENU_SF.get(label, 'list.bullet')}"]
+        lines += ["---", f"{label} · {len(items)} | size=13"]
         children(items)
 
     # 安全追踪
@@ -1602,7 +1604,7 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
         except Exception:
             pass
         prev = {s["repo"]: s["stars"] for s in (security or {}).get("prev", [])}
-        lines += ["---", f"安全追踪 · {len(current)} | size=13 sfimage=shield"]
+        lines += ["---", f"安全追踪 · {len(current)} | size=13"]
         for cur in current:
             name = sb_trunc(sb_clean(projects.get(cur["repo"], {}).get("name", cur["repo"])), 36)
             diff = cur["stars"] - prev.get(cur["repo"], cur["stars"])
@@ -1622,15 +1624,16 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
 
     # 额度重置
     if resets:
-        lines += ["---", "额度重置 | size=13 sfimage=arrow.clockwise"]
+        lines += ["---", "额度重置 | size=13"]
         for slug, name in RESET_PRODUCTS:
             events = (resets.get(slug) or {}).get("events") or []
             if events:
                 ev = events[-1]
                 when = (ev.get("createdAt") or "")[:16].replace("T", " ")[5:]
-                lines.append(f"--{name} · {sb_trunc(sb_clean(ev.get('title', '')), 36)} · {when}")
+                lines.append(f"--{name} · {sb_trunc(sb_clean(ev.get('title', '')), 36)} · {when}"
+                             f" | href={API}/agent/{slug}-resets")
             else:
-                lines.append(f"--{name} · 近 7 天无重置 | color=#98989d")
+                lines.append(f"--{name} · 近 7 天无重置 | href={API}/agent/{slug}-resets")
 
     # 入口
     lines += ["---"]
