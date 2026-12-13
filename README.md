@@ -18,6 +18,8 @@
 
 ## 架构
 
+> 深度版（各层设计动机、缓存/TTL 预算表、发现引擎、性能实测、演进史）：[docs/architecture.md](docs/architecture.md)
+
 ```
 aihot.news API ──┐
 GitHub API ──────┴─▶ aihot-report.py
