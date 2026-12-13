@@ -926,6 +926,11 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
             title = f"{dot} {name} ⭐{cur['stars']}" + (f" +{diff}" if diff > 0 else "")
             url = projects.get(cur["repo"], {}).get("url") or f"https://github.com/{cur['repo']}"
             lines.append(f"--{title} | href={url}")
+        checked = datetime.fromtimestamp((security or {}).get("fetched_at", 0)).strftime("%m/%d")
+        lines.append(f"--上次检查 {checked} · 每 3 天更新 | color=#98989d")
+        lines.append(f"--刷新安全数据 | bash={sys.executable} "
+                     f"param1={os.path.realpath(__file__)} param2=--refresh-security "
+                     f"terminal=false refresh=true")
 
     # 额度重置
     if resets:
