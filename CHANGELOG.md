@@ -3,6 +3,7 @@
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
 ## 2026-12-13
+- fix: SwiftBar 增量损坏复发（当日第二次），自愈频率从每日 1 次升为 4 次（08/12/18/22 点 05 分）
 - docs+build: README/架构文档补齐数据治理与自愈机制说明；仓库收入 swiftbar-refresh plist；install.sh 安装双 launchd 任务
 - fix: 图标改用 :symbol: 内联管线（状态栏同款，已被证实可用）+ sfcolor web 命名色（裸 hex 在 webColor 解析不可靠）；分区靛蓝单色系、安全子项绿/橙/红语义色
 - style: 菜单图标回归（10分区 SF Symbol）+ 安全追踪苹果语义色活性圆点（circle.fill 绿/橙/红 per 子项，附图例行）——先前灰行根因为 SwiftBar 增量损坏（有自愈），sfimage 无辜
