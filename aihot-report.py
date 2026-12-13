@@ -283,6 +283,16 @@ DISCOVER_PAGE = ARCHIVE_DIR / "discover.html"
 DISCOVER_WINDOW = 14        # 扫最近 N 天日报
 DISCOVER_ENRICH_CAP = 6     # 每次构建最多富化 N 个候选（GitHub 匿名限额保护）
 DISCOVER_TTL = 7 * 86400    # 候选元数据 7 天重查
+
+# 信源二：GitHub 主题搜索（匿名搜索限额 10 次/分钟，每周 5 次远低于限额）
+GH_SEARCH_TTL = 7 * 86400
+GH_SEARCH_CACHE = CACHE_DIR / "discover-search.json"
+GH_SEARCH_QUERIES = [       # 想调方向改这里即可
+    "topic:ai-security", "topic:llm-security", "topic:red-teaming",
+    "ai pentest agent", "prompt injection scanner",
+]
+GH_MIN_STARS, GH_MAX_STARS = 150, 60000   # 太小=未验证，太大=早已人尽皆知
+GH_ACTIVE_DAYS = 90                      # 最近 N 天内有过推送才算"活着"
 GH_PATH_BLOCKLIST = {"topics", "orgs", "features", "explore", "about",
                      "settings", "site", "blog", "notifications", "sponsors",
                      "marketplace", "apps", "globals", "enterprise"}
@@ -358,8 +368,42 @@ def _fetch_article_repos(articles: list, state: dict, cap: int = 8):
     return found
 
 
+def github_search_candidates():
+    """信源二：GitHub 主题搜索，周更。返回 {repo: {stars,pushed,description}}，origin=gh。"""
+    try:
+        blob = json.loads(GH_SEARCH_CACHE.read_text())
+        if time.time() - blob.get("fetched_at", 0) < GH_SEARCH_TTL:
+            return blob["results"]
+    except Exception:
+        pass
+    results = {}
+    for q in GH_SEARCH_QUERIES:
+        d = http_get_json("https://api.github.com/search/repositories"
+                          f"?q={q.replace(' ', '+')}&sort=stars&order=desc&per_page=10")
+        for it in (d or {}).get("items") or []:
+            stars = it.get("stargazers_count") or 0
+            pushed = (it.get("pushed_at") or "")[:10]
+            try:
+                active = (beijing_now().replace(tzinfo=None)
+                          - datetime.strptime(pushed, "%Y-%m-%d")).days <= GH_ACTIVE_DAYS
+            except ValueError:
+                active = False
+            if not (GH_MIN_STARS <= stars <= GH_MAX_STARS and active):
+                continue
+            repo = it.get("full_name") or ""
+            if repo:
+                results[repo] = {"stars": stars, "pushed": pushed,
+                                 "description": it.get("description") or "", "origin": "gh"}
+    try:
+        atomic_write(GH_SEARCH_CACHE, json.dumps({"fetched_at": time.time(),
+                                                  "results": results}, ensure_ascii=False))
+    except Exception as e:
+        log_error("discover:search-save", e)
+    return results
+
+
 def enrich_candidates(cands: dict, articles: list):
-    """二级溯源 + 补 GitHub 元数据；每期限额（文章 8 篇 / 仓库 6 个），保护匿名 API。"""
+    """双信源合流（新闻溯源 + GitHub 探索）+ 补元数据；每期限额保护匿名 API。"""
     state = {}
     try:
         state = json.loads(DISCOVER_CACHE.read_text())
@@ -381,6 +425,18 @@ def enrich_candidates(cands: dict, articles: list):
         pass
 
     fetched = 0
+    # GitHub 探索结果自带元数据：直接入池，不占富化限额
+    gh = github_search_candidates()
+    for repo, info in gh.items():
+        if repo.lower() in watchlist:
+            continue
+        existing = state.get(repo)
+        if existing and "stars" in existing:
+            existing.update({k: info[k] for k in ("stars", "pushed", "description")})
+            existing["origin"] = "news+gh" if existing.get("origin") != "gh" else "gh"
+        else:
+            state[repo] = {"checked_at": time.time(), **info,
+                           "mentions": (cands.get(repo) or [])[:5]}
     for repo, mentions in cands.items():
         if repo.lower() in watchlist:
             continue
@@ -396,9 +452,13 @@ def enrich_candidates(cands: dict, articles: list):
                 state[repo] = {"checked_at": time.time(), "stars": d["stargazers_count"],
                                "pushed": (d.get("pushed_at") or "")[:10],
                                "description": d.get("description") or "",
-                               "mentions": mentions[:5]}
-        else:
-            state[repo]["mentions"] = mentions[:5]
+                               "mentions": mentions[:5], "origin": "news"}
+        elif "origin" not in info:
+            info["origin"] = "news"
+        info["mentions"] = mentions[:5]
+    for info in state.values():  # 历史条目补 origin（字段晚于首版引入）
+        if "stars" in info and not info.get("origin"):
+            info["origin"] = "news"
     try:
         atomic_write(DISCOVER_CACHE, json.dumps(state, ensure_ascii=False, indent=1))
     except Exception as e:
@@ -411,9 +471,18 @@ def build_discover_page():
     cands, articles = collect_candidates()
     state = enrich_candidates(cands, articles)
     ranked = []
+    AI_TERMS = ("ai", "llm", "agent", "gpt", "claude", "gemini", "prompt", "model",
+                "anthropic", "openai", "大模型", "智能体")
     for repo, info in state.items():
         if info.get("dead") or "stars" not in info:
             continue
+        # 新闻溯源的候选要求仓库本身与 AI 相关：只看 repo 路径 + GitHub 描述。
+        # 不看提及文章标题——AIHOT 的标题天然都带 AI，看了等于没滤。
+        # （GitHub 探索信源的查询词已限定 AI 方向，免滤）
+        if info.get("origin") == "news":
+            text = (repo + " " + (info.get("description") or "")).lower()
+            if not any(t in text for t in AI_TERMS):
+                continue
         try:
             fresh = (beijing_now().replace(tzinfo=None)
                      - datetime.strptime(info["pushed"], "%Y-%m-%d")).days <= 30
@@ -435,16 +504,23 @@ def build_discover_page():
         '<nav class="top"><a href="index.html">归档</a><span class="grow"></span></nav>',
         '<header class="hero"><p class="kicker">DISCOVERY</p>'
         '<h1>🔎 安全项目发现</h1></header>',
-        '<div class="lead"><p>自动打捞最近 14 天 AIHOT 日报中的安全相关条目，提取其中提到的 '
-        'GitHub 仓库，按热度 × 提及次数 × 活跃度排序。<b>发现是自动的，入选是人工的</b>——'
-        '看好哪个，展开它的 JSON 追加到 <code>~/bin/ai-security-projects.json</code> 的 '
-        '<code>projects</code> 数组，下个周期（或点菜单「刷新安全数据」）即纳入追踪。</p></div>',
+        '<div class="lead"><p>两条雷达合流：<b>📣 新闻溯源</b>——打捞最近 14 天 AIHOT 日报中的安全条目、'
+        '顺原文提取 GitHub 仓库（代表"正在被讨论"）；<b>🔎 GitHub 探索</b>——每周主题搜索 '
+        'ai-security / llm-security / red-teaming 等方向的活跃上升仓库（代表"正在崛起"）。'
+        '按热度 × 提及 × 活跃度排序。<b>发现是自动的，入选是人工的</b>——看好哪个，展开它的 '
+        'JSON 追加到 <code>~/bin/ai-security-projects.json</code> 的 <code>projects</code> 数组，'
+        '下个周期（或点菜单「刷新安全数据」）即纳入追踪。</p></div>',
     ]
+    ORIGIN_BADGE = {"news": "📣 新闻溯源", "gh": "🔎 GitHub 探索", "news+gh": "📣+🔎 双信源"}
     for rank, (score, repo, info) in enumerate(ranked, 1):
         chips = [f'<span class="chip">⭐ {info["stars"]}</span>']
         if info.get("pushed"):
             chips.append(f'<span class="chip">🕐 {info["pushed"]}</span>')
-        chips.append(f'<span class="chip">提及 {len(info.get("mentions") or [])} 次</span>')
+        if info.get("origin"):
+            chips.append(f'<span class="chip">{ORIGIN_BADGE.get(info["origin"], "")}</span>')
+        n_mention = len(info.get("mentions") or [])
+        if n_mention:
+            chips.append(f'<span class="chip">提及 {n_mention} 次</span>')
         mentions = "".join(
             f'<li><a class="d" href="{e(m.get("u") or "#")}">{m.get("d", "")[5:]}</a>'
             f'<span class="h">{e(m.get("t") or "")}</span></li>'
