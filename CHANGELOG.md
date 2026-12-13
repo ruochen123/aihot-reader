@@ -1,0 +1,18 @@
+# 更新日志
+
+> 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
+
+## 2026-12-13
+- sync: update from running system
+- aihot-reader: AI 热点菜单栏阅读器
+- chore: ignore __pycache__
+- chore: add sync.sh（本地运行版一键模板化同步回仓库）
+- perf: 菜单快路径(零写盘/限网) + 后台构建(flock互斥+并行抓取+变更跳写) + open-page 纯shell先行开页；附19项对抗性审查通过
+- fix: 恢复菜单「刷新安全数据」入口 + 显示上次检查日期
+- feat: 安全项目发现——14天日报安全条目打捞+原文溯源提仓库+限额富化+候选页(discover.html)/菜单入口
+- feat: 发现引擎双信源——新闻溯源 + GitHub 主题探索(周更,5查询限额内)；新闻候选加 AI 相关性过滤(仅看 repo+描述)
+- docs: 发现引擎双信源说明
+- feat: 观察名单+Pojun/sapper-v2；GitHub探索查询加强 AI 攻防方向（8 查询周更）
+- docs: 新增架构深度说明 docs/architecture.md
+- feat: 搜索索引按月分片+懒加载——内嵌仅14天全量（体积恒定），历史分片script标签按需回溯，孤儿分片自动清理
+- docs: 索引分片懒加载设计说明

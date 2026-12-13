@@ -33,9 +33,30 @@ fi
 if git diff --quiet && git diff --cached --quiet; then
     echo "· 本地与仓库无差异，无需提交"
 else
+    # 更新日志：本次提交说明自动记入 CHANGELOG.md 当日条目
+    python3 - "$MSG" <<'PY'
+import sys, datetime, pathlib
+msg = sys.argv[1]
+today = datetime.date.today().isoformat()
+p = pathlib.Path('CHANGELOG.md')
+lines = p.read_text().split('\n') if p.exists() else [
+    '# 更新日志', '', '> 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。', '']
+for i, l in enumerate(lines):
+    if l == f'## {today}':
+        lines.insert(i + 1, f'- {msg}')
+        break
+else:
+    at = next((i for i, l in enumerate(lines) if l.startswith('## ')), None)
+    if at is None:
+        at = len(lines)
+        while at > 0 and lines[at - 1] == '':
+            at -= 1
+    lines[at:at] = [f'## {today}', f'- {msg}', '']
+p.write_text('\n'.join(lines))
+PY
     git add -A
     git commit -m "$MSG"
-    echo "✓ 已提交: $MSG"
+    echo "✓ 已提交（含更新日志）: $MSG"
 fi
 
 if [ $PUSH -eq 1 ]; then
