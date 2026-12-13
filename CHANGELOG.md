@@ -3,8 +3,9 @@
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
 ## 2026-12-13
+- chore: 清理机制验证标记，规范日志措辞
 - chore: 新增 CHANGELOG.md（git 历史生成存量）+ sync.sh 提交自动记入更新日志
-- sync: update from running system
+- chore: sync.sh 新增提交自动记入更新日志机制（本次为该机制的首个提交）
 - aihot-reader: AI 热点菜单栏阅读器
 - chore: ignore __pycache__
 - chore: add sync.sh（本地运行版一键模板化同步回仓库）
