@@ -90,7 +90,19 @@
         "security-tools"
       ],
       "last_release": null
+    },
+    {
+      "name": "Pojun（破军）",
+      "repo": "chu0119/Pojun",
+      "url": "https://github.com/chu0119/Pojun",
+      "description": "AI 自主渗透测试·红队作战平台（Go）：多 Agent 自主推进、漏洞情报运营、后渗透与 C2、LLM 三通道轮询、全程证据留痕。原百度攻防赛冠军项目独立演进版"
+    },
+    {
+      "name": "Sapper v2",
+      "repo": "N1nEmAn/sapper-v2",
+      "url": "https://github.com/N1nEmAn/sapper-v2",
+      "description": "自主 AI 渗透军团（Python）：634 队冠军、8 小时无人值守、1B token 胜 4.5B；基于女娲基金会的可进化设计（Create/Language/History），多 Agent 群体智能 + 事实图谱"
     }
   ],
-  "last_updated": "2026-12-12T22:43:18+08:00"
+  "last_updated": "2026-12-13T13:18:58+08:00"
 }

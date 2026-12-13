@@ -289,7 +289,8 @@ GH_SEARCH_TTL = 7 * 86400
 GH_SEARCH_CACHE = CACHE_DIR / "discover-search.json"
 GH_SEARCH_QUERIES = [       # 想调方向改这里即可
     "topic:ai-security", "topic:llm-security", "topic:red-teaming",
-    "ai pentest agent", "prompt injection scanner",
+    "ai pentest agent", "ai red team", "offensive security agent",
+    "autonomous pentest", "prompt injection scanner",
 ]
 GH_MIN_STARS, GH_MAX_STARS = 150, 60000   # 太小=未验证，太大=早已人尽皆知
 GH_ACTIVE_DAYS = 90                      # 最近 N 天内有过推送才算"活着"
