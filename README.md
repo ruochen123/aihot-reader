@@ -1,0 +1,97 @@
+# aihot-reader · AI 热点菜单栏阅读器
+
+在 macOS 菜单栏一眼看尽 AI 圈：**实时热榜、每日日报、周报/月报回顾、各家 AI 产品额度重置日历、AI 安全项目追踪**——全部内容同步归档为阅读级本地网页，支持全文搜索、已读/稍后读。数据来自 [aihot.news](https://aihot.news) 与 GitHub 公开接口，**零 token、零账号、零上传**。
+
+## 特性
+
+- 🌡️ **实时热榜**：热度 Top10 事件（约 5 分钟级更新），点开直达事件页
+- 📰 **每日日报**：每天 08:00 自动上线，菜单栏图标显示未读条数，点开自动清除
+- 🗓️ **周报 / 月报**：周一、每月 1 日的周期回顾，自动归档
+- 🔔 **早报通知**：macOS 原生通知（08:15/08:45/09:15 三重兜底 + 关机补查，每天最多一条）
+- ⏱️ **额度重置日历**：Codex / Claude / Antigravity / Grok Bot 近期 reset 事件
+- 🔐 **安全项目追踪**：自定义 GitHub 项目清单，3 天周期，星标增量 + 活跃度状态
+- 📚 **本地归档**：`~/Documents/AI日报` 下的自包含 HTML，按月分组、每天附头条
+- 🔍 **本地搜索**：索引内嵌归档首页，纯前端过滤，可搜到 API 也查不到的 7 天前内容
+- ✅ **已读 / 稍后读**：点过标灰、仅看未读、跨页面稍后读列表（存浏览器 localStorage）
+- 🎛️ **毛玻璃 UI**：深浅色自适应、SF Symbol 图标、卡片式排版
+
+## 架构
+
+```
+aihot.news API ──┐
+GitHub API ──────┴─▶ aihot-report.py（取数 + 磁盘缓存 + 渲染）
+                        ├─▶ ~/Documents/AI日报/*.html   阅读页/归档/搜索
+                        └─▶ SwiftBar 菜单（--swiftbar 模式，30 分钟）
+                                    └─ 点击「打开今日日报」→ 清未读角标
+launchd（08:15/45 + 09:15）─▶ --notify ─▶ macOS 原生通知（哨兵去重）
+```
+
+分层设计：**数据层/阅读层纯 Python + curl + HTML，可移植；仅触达层（SwiftBar/launchd/osascript）绑定 macOS**。
+
+## 快速开始
+
+前置：macOS 13+、Python ≥ 3.10、curl、[SwiftBar](https://swiftbar.app)（`brew install --cask swiftbar`）
+
+```bash
+git clone https://github.com/ruochen123/aihot-reader.git
+cd aihot-reader
+./install.sh          # 幂等，可重复执行
+```
+
+装完菜单栏出现 ✨ 图标即成功。建议在 SwiftBar 设置里勾选 **Launch SwiftBar on login**。
+
+## 每天的样子
+
+```
+08:00  日报发布 → 08:15 macOS 通知弹出（头条 + 条数）
+任意时刻  菜单栏 ✨N → 悬停分区速览 / 打开今日日报（角标清除）
+阅读中   点标题标灰已读 · ☆ 稍后读 · 仅看未读
+回头看   归档首页：搜索 / 稍后读列表 / 周·月报 / 按月翻历史
+```
+
+## 自定义
+
+- **刷新频率**：插件文件名即周期，`ai-daily.30m.sh` → `ai-daily.1h.sh` / `ai-daily.10m.sh`，改完点菜单「立即刷新」
+- **安全追踪清单**：编辑 `~/bin/ai-security-projects.json`（name / repo / description）
+- **条目分类 emoji**：`aihot-report.py` 顶部 `EMOJI` 字典
+- **菜单栏图标**：标题行 `:sparkles:` 换任意 [SF Symbol](https://developer.apple.com/sf-symbols/) 名
+
+## API 预算
+
+aihot.news 限额：**每 IP 每小时 150 次**（与浏览器访问共享）。本工具日常用量：
+
+| 数据 | 缓存 | 用量 |
+|---|---|---|
+| 日报 | 30 分钟 | ~48/天 |
+| 热榜 | 15 分钟 | ~4/小时峰值 |
+| 额度重置 | 24 小时 | 4/天 |
+| 周报/月报 | 6 小时 | ~8/天 |
+| 安全追踪 | 3 天 | 10 次/3 天 |
+
+## SwiftBar 协议踩坑记录（2.1.1 源码验证）
+
+给写 SwiftBar 插件的人，都是实测踩出来的：
+
+1. **`submenu=` 参数不存在**——子菜单只能用行首 `--` 缩进（xbar 风格）
+2. **首个 `---` 之前只放 1 行**——多行标题会被每 5 秒轮播；带 `href` 的标题行被轮到时，点击图标 = 打开链接而非展开菜单
+3. **状态栏标题行不认 `sfimage=`**——它只作用于菜单项；标题行放 SF Symbol 要用 `:symbol.name:` 语法（`symbolize` 默认开启）
+4. **参数必须在 `|` 之后**——漏写管道符时 `href=…` 会被当正文，菜单项失去动作而渲染成灰色禁用态
+5. 不带引号的参数值在**第一个空格处截断**（解析器支持 `"引号值"`）
+
+## 卸载
+
+```bash
+launchctl unload ~/Library/LaunchAgents/com.ai.daily-notify.plist
+rm ~/Library/LaunchAgents/com.ai.daily-notify.plist
+rm -rf ~/bin/swiftbar ~/bin/ai-daily-report.py ~/bin/ai-security-projects.json
+rm -rf ~/Documents/AI日报 ~/.cache/ai-daily      # 如需清数据
+```
+
+## 致谢
+
+- [AIHOT](https://aihot.news)（[开源引擎](https://github.com/KKKKhazix/AIHOT)）— 数据源，匿名免费 API
+- [SwiftBar](https://swiftbar.app) — 菜单栏宿主
+
+## License
+
+MIT

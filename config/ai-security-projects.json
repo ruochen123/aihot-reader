@@ -1,0 +1,96 @@
+{
+  "projects": [
+    {
+      "name": "CAI (Cybersecurity AI)",
+      "repo": "aliasrobotics/cai",
+      "url": "https://github.com/aliasrobotics/cai",
+      "description": "AI 安全框架，支持 300+ AI 模型，内置侦察/漏洞利用/提权工具，HackTheBox CTF 实战验证",
+      "stars": 8508,
+      "language": "Python",
+      "license": "Research (商用需授权)",
+      "deploy": "pip install cai-framework; echo 'OPENAI_API_KEY=sk-xxx' > .env; cai",
+      "usage": "CLI 交互式 AI 安全助手，支持自建 Agent 进行渗透测试、CTF 解题、漏洞分析。也可通过 Python SDK 编程调用。",
+      "tags": [
+        "framework",
+        "pentesting",
+        "ctf",
+        "agent"
+      ],
+      "last_release": null
+    },
+    {
+      "name": "Superagent",
+      "repo": "superagent-ai/superagent",
+      "url": "https://github.com/superagent-ai/superagent",
+      "description": "AI 应用安全防护 SDK，防御 prompt 注入、数据泄露、有害输出。提供开源 Guard 模型（0.6B/1.7B/4B）",
+      "stars": 6600,
+      "language": "TypeScript",
+      "license": "MIT",
+      "deploy": "npm install safety-agent; export SUPERAGENT_API_KEY=your-key",
+      "usage": "SDK 嵌入 AI 应用进行实时 guard（拦截注入）/ redact（脱敏）/ scan（代码仓库安全扫描）。支持 MCP Server 与 Claude Code 集成。",
+      "tags": [
+        "guardrails",
+        "prompt-injection",
+        "sdk",
+        "llm-security"
+      ],
+      "last_release": null
+    },
+    {
+      "name": "AI-Infra-Guard (AIG)",
+      "repo": "Tencent/AI-Infra-Guard",
+      "url": "https://github.com/Tencent/AI-Infra-Guard",
+      "description": "腾讯朱雀实验室出品的 AI 红队测试平台，覆盖 64+ AI 组件、1300+ CVE、MCP/Agent/Skill 扫描、越狱评估",
+      "stars": 3705,
+      "language": "Python",
+      "license": "Apache-2.0",
+      "deploy": "git clone; cd AI-Infra-Guard; docker-compose -f docker-compose.images.yml up -d",
+      "usage": "Web 界面 (http://localhost:8088) 一键扫描 AI 基础设施安全；也可通过 ClawHub skill 集成到 OpenClaw 中使用。",
+      "tags": [
+        "red-teaming",
+        "vulnerability-scan",
+        "jailbreak",
+        "mcp-security"
+      ],
+      "last_release": "v4.1.8"
+    },
+    {
+      "name": "CyberStrikeAI",
+      "repo": "Sycun/CyberStrikeAI",
+      "url": "https://github.com/Sycun/CyberStrikeAI",
+      "description": "AI 原生安全测试平台（Go），集成 100+ 安全工具、智能编排引擎、角色化渗透测试、MCP 协议支持。（原 AIPentest/CyberStrikeAI 已删库，现跟踪 Sycun 社区维护主线）",
+      "stars": 354,
+      "language": "Go",
+      "license": "Apache-2.0",
+      "deploy": "git clone; go build -o cyberstrike; ./cyberstrike",
+      "usage": "CLI/API 驱动 AI 安全测试，支持自定义安全角色、MCP Server 集成 AI 客户端，用于渗透测试和 CTF",
+      "tags": [
+        "ai-security",
+        "pentesting",
+        "mcp",
+        "agent",
+        "go"
+      ],
+      "last_release": null
+    },
+    {
+      "name": "HexStrike AI",
+      "repo": "0x4m4/hexstrike-ai",
+      "url": "https://github.com/0x4m4/hexstrike-ai",
+      "description": "MCP 协议 AI 安全测试平台，150+ 安全工具、12+ 自主 AI Agent，与 Claude/GPT/Copilot 集成进行渗透测试",
+      "stars": 8756,
+      "language": "Python",
+      "license": "MIT",
+      "deploy": "git clone; python3 -m venv hexstrike-env; source hexstrike-env/bin/activate; pip install -r requirements.txt",
+      "usage": "作为 MCP Server 与 Claude Desktop/Code、GPT 等 AI 客户端集成，通过自然语言驱动渗透测试、漏洞扫描、CTF 解题。",
+      "tags": [
+        "mcp",
+        "pentesting",
+        "agent",
+        "security-tools"
+      ],
+      "last_release": null
+    }
+  ],
+  "last_updated": "2026-12-12T22:43:18+08:00"
+}

@@ -1,0 +1,934 @@
+#!__PYTHON__
+"""AI HOT 本地阅读器（菜单栏 + HTML 归档）。
+
+一条链路三件事：
+  1. 取数 —— aihot.news 公开 API + GitHub（全部匿名、零 token、带磁盘缓存）
+  2. 页面 —— ~/Documents/AI日报/ 下的自包含 HTML（日报/周报/月报/归档/搜索）
+  3. 菜单 —— --swiftbar 输出 SwiftBar 协议文本（单行标题 + `--` 子项，勿用 submenu=）
+
+用法：
+  ai-daily-report.py --swiftbar          # 菜单栏模式（SwiftBar 每 30 分钟调）
+  ai-daily-report.py --backfill 7        # 回填最近 N 天归档
+  ai-daily-report.py --date 2026-12-01   # 生成指定日期页面
+  ai-daily-report.py --refresh-security  # 强制刷新安全追踪
+"""
+import argparse
+import html
+import json
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+# ── 常量 ─────────────────────────────────────────────────────────────────────
+
+UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+API = "https://aihot.news/api/v1"
+
+CACHE_DIR = Path.home() / ".cache" / "ai-daily"
+ARCHIVE_DIR = Path.home() / "Documents" / "AI日报"
+ERROR_LOG = CACHE_DIR / "errors.log"
+
+SECURITY_CONFIG = Path.home() / "bin" / "ai-security-projects.json"
+SECURITY_STATE = CACHE_DIR / "security-state.json"
+SECURITY_TTL = 3 * 86400
+
+TTL = {  # 秒；注意 API 限额：每 IP 每小时 150 次（与浏览器共享）
+    "today": 1800,      # 今天日报 30 分钟
+    "hot": 900,         # 热榜 15 分钟（官方约 5 分钟刷新）
+    "resets": 86400,    # 额度重置每天
+    "period": 21600,    # 周报/月报 latest 指针 6 小时
+}
+RESET_PRODUCTS = [("codex", "Codex"), ("claude", "Claude"),
+                  ("antigravity", "Antigravity"), ("grok-bot", "Grok Bot")]
+EMOJI = {"模型发布/更新": "🧠", "产品发布/更新": "🛠️", "行业动态": "📊",
+         "论文研究": "📄", "技巧与观点": "💡"}
+
+
+# ── 基础工具 ─────────────────────────────────────────────────────────────────
+
+def beijing_now() -> datetime:
+    return datetime.now(timezone(timedelta(hours=8)))
+
+
+def beijing_date(offset_days: int = 0) -> str:
+    return (beijing_now() + timedelta(days=offset_days)).strftime("%Y-%m-%d")
+
+
+def log_error(scope: str, exc) -> None:
+    """错误只记文件，绝不让菜单/页面生成崩掉。"""
+    try:
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        if ERROR_LOG.exists() and ERROR_LOG.stat().st_size > 200_000:
+            ERROR_LOG.unlink()
+        with open(ERROR_LOG, "a") as f:
+            f.write(f"[{datetime.now().isoformat(timespec='seconds')}] {scope}: {exc!r}\n")
+    except Exception:
+        pass
+
+
+def atomic_write(path: Path, text: str) -> None:
+    """先写临时文件再替换，浏览器永远不会读到半截页面。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text)
+    tmp.replace(path)
+
+
+def http_get_json(url: str):
+    r = subprocess.run(
+        ["curl", "-sf", "--compressed", "-H", f"User-Agent: {UA}",
+         "--connect-timeout", "8", "--max-time", "20", url],
+        capture_output=True, text=True, timeout=30)
+    if r.returncode != 0 or not r.stdout.strip():
+        return None
+    try:
+        return json.loads(r.stdout)
+    except json.JSONDecodeError:
+        return None
+
+
+def cached_json(url: str, cache_name: str, ttl: int):
+    """带磁盘缓存的 GET；网络失败时沿用旧缓存（stale 好过空）。"""
+    cache = CACHE_DIR / cache_name
+    blob = None
+    if cache.exists():
+        try:
+            blob = json.loads(cache.read_text())
+        except Exception:
+            blob = None
+    if blob and time.time() - blob.get("fetched_at", 0) < ttl:
+        return blob["data"]
+    data = http_get_json(url)
+    if data is not None:
+        try:
+            atomic_write(cache, json.dumps({"fetched_at": time.time(), "data": data},
+                                           ensure_ascii=False))
+        except Exception as e:
+            log_error(f"cache:{cache_name}", e)
+        return data
+    return blob["data"] if blob else None
+
+
+# ── 阅读状态（菜单栏未读角标用；页面内的已读/稍后读存浏览器 localStorage）────
+
+def read_state() -> dict:
+    try:
+        return json.loads((CACHE_DIR / "read-state.json").read_text())
+    except Exception:
+        return {}
+
+
+def mark_opened(date: str) -> None:
+    """通过菜单打开「今日日报」时清除未读角标。"""
+    if date != beijing_date():
+        return
+    try:
+        atomic_write(CACHE_DIR / "read-state.json", json.dumps({"opened": date}))
+    except Exception as e:
+        log_error("mark_opened", e)
+
+
+# ── 条目取值（日报/周报/月报/热榜共用 schema）────────────────────────────────
+
+def item_source(it: dict) -> str:
+    src = it.get("source") or {}
+    return src.get("name", "") if isinstance(src, dict) else ""
+
+
+def item_url(it: dict) -> str:
+    links = it.get("links") or {}
+    if isinstance(links, dict):
+        return links.get("original") or links.get("aihot") or ""
+    return ""
+
+
+def item_story_url(it: dict) -> str:
+    links = it.get("links") or {}
+    return links.get("story", "") if isinstance(links, dict) else ""
+
+
+# ── 数据源 ───────────────────────────────────────────────────────────────────
+
+def fetch_report(date: str):
+    """某天日报。今天缓存 30 分钟，往期永久（原始 JSON 落盘，搜索索引也用它）。"""
+    raw_cache = CACHE_DIR / f"report-{date}.json"
+    ttl = TTL["today"] if date == beijing_date() else 10**9
+    data = cached_json(f"{API}/dailies/{date}", f"report-{date}.json", ttl)
+    return (data or {}).get("report") or None
+
+
+def load_latest_report():
+    """优先今天，回退昨天。返回 (report, date)。"""
+    for offset in (0, -1):
+        date = beijing_date(offset)
+        report = fetch_report(date)
+        if report:
+            return report, date
+    return None
+
+
+def fetch_period(kind: str):
+    """最新周报/月报（kind: weekly|monthly）。返回 report 或 None。"""
+    data = cached_json(f"{API}/{kind}s/latest", f"{kind}-latest.json", TTL["period"])
+    return (data or {}).get("report") or None
+
+
+def period_key(report: dict) -> str:
+    return report.get("week") or report.get("month") or ""
+
+
+def fetch_hot():
+    return cached_json(f"{API}/hot-topics", "hot-topics.json", TTL["hot"])
+
+
+def fetch_resets() -> dict:
+    out = {}
+    for slug, _ in RESET_PRODUCTS:
+        data = cached_json(f"{API}/{slug}-resets/recent", f"resets-{slug}.json", TTL["resets"])
+        if data:
+            out[slug] = data
+    return out
+
+
+def fetch_security(force: bool = False):
+    """GitHub 安全项目追踪，3 天周期；失败沿用旧状态。"""
+    state = None
+    if SECURITY_STATE.exists():
+        try:
+            state = json.loads(SECURITY_STATE.read_text())
+        except Exception:
+            state = None
+    if state and not force and time.time() - state.get("fetched_at", 0) < SECURITY_TTL:
+        return state
+
+    try:
+        with open(SECURITY_CONFIG) as f:
+            projects = json.load(f)["projects"]
+    except Exception:
+        return state
+
+    prev = {s["repo"]: s for s in (state or {}).get("current", [])}
+    if not prev:  # 首次迁移：以旧 morning-briefing 快照为基线
+        try:
+            with open(Path.home() / "bin" / "ai-security-snapshot.json") as f:
+                prev = {s["repo"]: s for s in json.load(f)}
+        except Exception:
+            pass
+
+    def fetch_one(p):
+        repo = p["repo"]
+        base = ["curl", "-sf", "--compressed", "-H", f"User-Agent: {UA}",
+                "--connect-timeout", "10", "--max-time", "15"]
+        d = http_get_json(f"https://api.github.com/repos/{repo}")
+        if not d or "stargazers_count" not in d:
+            raise RuntimeError(repo)
+        release = "N/A"
+        rr = http_get_json(f"https://api.github.com/repos/{repo}/releases/latest")
+        if rr:
+            release = rr.get("tag_name", "N/A")
+        return {"repo": repo, "stars": d["stargazers_count"], "forks": d["forks_count"],
+                "issues": d["open_issues_count"], "pushed": d["pushed_at"][:10], "release": release}
+
+    results, errors = [], []
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for p, fut in ((p, ex.submit(fetch_one, p)) for p in projects):
+            try:
+                results.append(fut.result())
+            except Exception as e:
+                errors.append(p["repo"])
+                log_error(f"security:{p['repo']}", e)
+
+    if not results:
+        if state:
+            state["stale"] = True
+        return state
+    state = {"fetched_at": time.time(), "current": results,
+             "prev": list(prev.values()), "errors": errors}
+    try:
+        atomic_write(SECURITY_STATE, json.dumps(state, ensure_ascii=False, indent=2))
+    except Exception as e:
+        log_error("security:save", e)
+    return state
+
+
+# ── HTML：样式 ───────────────────────────────────────────────────────────────
+
+CSS = """
+:root { color-scheme: light dark;
+  --bg:#F7F5F1; --fg:#1C1B19; --muted:#75726C; --card:#FFFFFF; --glow:#E08A3C;
+  --line:#E6E2DA; --accent:#4657D5; --accent-soft:#EEF0FC; --chip:rgb(28 27 25 / .05); }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#131315; --fg:#EDEBE7; --muted:#93908A; --card:#1C1C1F; --glow:#5B6AE0;
+          --line:#2B2B2F; --accent:#8FA0FF; --accent-soft:#232433; --chip:rgb(237 235 231 / .07); } }
+* { box-sizing:border-box; }
+html { -webkit-text-size-adjust:100%; }
+body { margin:0; color:var(--fg);
+  background:
+    radial-gradient(72rem 46rem at 88% -12%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 62%),
+    radial-gradient(56rem 40rem at -12% 18%, color-mix(in srgb, var(--glow) 7%, transparent), transparent 58%),
+    var(--bg);
+  background-attachment:fixed;
+  font:16px/1.85 -apple-system,"PingFang SC","Hiragino Sans GB","Segoe UI",sans-serif;
+  font-feature-settings:"tnum"; }
+main { max-width:46rem; margin:0 auto; padding:0 1.25rem 5rem; }
+a { color:var(--accent); text-decoration:none; }
+a:hover { text-decoration:underline; text-underline-offset:3px; }
+
+/* 毛玻璃（macOS 风格：半透明 + 背景模糊 + 细线描边） */
+.glass { background:color-mix(in srgb, var(--card) 76%, transparent);
+  backdrop-filter:blur(22px) saturate(150%); -webkit-backdrop-filter:blur(22px) saturate(150%);
+  border:1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  box-shadow:0 1px 2px rgb(0 0 0 / .03), 0 8px 28px -14px rgb(0 0 0 / .08); }
+
+/* 顶部导航 */
+nav.top { position:sticky; top:0; z-index:9; display:flex; gap:.9rem; align-items:center;
+  padding:.65rem 0; margin-bottom:2rem; font-size:.82rem; color:var(--muted);
+  background:color-mix(in srgb, var(--bg) 68%, transparent);
+  backdrop-filter:blur(18px) saturate(160%); -webkit-backdrop-filter:blur(18px) saturate(160%);
+  border-bottom:1px solid var(--line); }
+nav.top .grow { flex:1; }
+
+/* 头部 */
+header.hero { margin:2.6rem 0 0; }
+.kicker { font-size:.78rem; letter-spacing:.14em; color:var(--muted); margin:0 0 .5rem; }
+h1 { font:600 clamp(1.6rem,4.5vw,2.1rem)/1.3 ui-serif,"Songti SC","Noto Serif CJK SC",Georgia,serif;
+  margin:0; }
+h1 .date { color:var(--muted); font-weight:500; }
+.lead { margin:1.1rem 0 0; }
+.lead .headline { font:600 1.05rem/1.6 ui-serif,"Songti SC",serif; margin:0 0 .3rem; }
+.lead p { margin:0; color:var(--muted); font-size:.92rem; }
+
+/* 分区 */
+h2.sec { display:flex; align-items:baseline; gap:.55rem; margin:2.8rem 0 .4rem;
+  font-size:.8rem; font-weight:600; letter-spacing:.1em; color:var(--muted); }
+h2.sec::after { content:""; flex:1; border-top:1px solid var(--line); transform:translateY(-.3em); }
+h2.sec .n { font-weight:400; letter-spacing:0; }
+
+/* 条目 */
+.item { display:flex; gap:.8rem; padding:1rem 0; border-bottom:1px solid var(--line); }
+.item:last-child { border-bottom:none; }
+.item .num { flex:none; width:1.6rem; text-align:right; color:var(--muted);
+  font:500 .8rem/1.9 ui-monospace,"SF Mono",Menlo,monospace; }
+.item .body { flex:1; min-width:0; }
+.item .t { font-weight:600; font-size:1rem; color:var(--fg); }
+.item .t:hover { color:var(--accent); }
+.meta { display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.45rem; }
+.chip { font-size:.72rem; line-height:1; padding:.28em .6em; border-radius:99px;
+  background:var(--chip); color:var(--muted); white-space:nowrap; }
+.chip.story { background:var(--accent-soft); color:var(--accent); }
+.chip.story:hover { text-decoration:underline; }
+.item p { margin:.45rem 0 0; font-size:.88rem; color:var(--muted); }
+.stars { color:var(--accent); }
+/* 已读 / 稍后读 / 仅看未读 */
+.item.read .t { color:var(--muted); font-weight:400; }
+.item.read .num { opacity:.4; }
+body.hide-read .item.read { display:none; }
+button.star, #unreadOnly { font:inherit; font-size:.72rem; line-height:1;
+  padding:.32em .75em; border-radius:99px; border:1px solid var(--line);
+  background:var(--chip); color:var(--muted); cursor:pointer; }
+button.star { margin-top:.5rem; }
+button.star.on { border-color:var(--accent); color:var(--accent); }
+#unreadOnly { font-size:.78rem; }
+#unreadOnly.on { background:var(--accent-soft); color:var(--accent); border-color:var(--accent); }
+
+/* 快讯 */
+ul.flashes { list-style:none; margin:.4rem 0 0; padding:0; }
+ul.flashes li { display:flex; gap:.6rem; padding:.6rem 0; border-bottom:1px solid var(--line);
+  font-size:.9rem; }
+ul.flashes li:last-child { border-bottom:none; }
+ul.flashes .dot { color:var(--muted); }
+ul.flashes .src { color:var(--muted); font-size:.75rem; white-space:nowrap; }
+
+/* 归档首页 */
+.period-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));
+  gap:.9rem; margin:1rem 0 0; }
+.period-card { display:block; padding:1rem 1.1rem; border-radius:14px; color:var(--fg); }
+.period-card:hover { text-decoration:none; border-color:color-mix(in srgb, var(--accent) 55%, transparent); }
+.period-card .k { font-size:.75rem; letter-spacing:.1em; color:var(--muted); }
+.period-card .h { font:600 .95rem/1.5 ui-serif,"Songti SC",serif; margin:.3rem 0 0; }
+#search { width:100%; margin-top:2.2rem; padding:.7rem 1rem; font:inherit; font-size:.92rem;
+  color:var(--fg); background:transparent; border:none;
+  border-radius:12px; outline:none; }
+#search:focus { border-color:var(--accent); }
+.search-meta { font-size:.75rem; color:var(--muted); margin:.4rem 0 0; }
+#results { list-style:none; padding:0; margin:.6rem 0 0; }
+#results li { padding:.75rem 0; border-bottom:1px solid var(--line); }
+#results .r-t { font-weight:600; font-size:.95rem; }
+#results .r-m { color:var(--muted); font-size:.78rem; margin-top:.15rem; }
+h3.month { margin:2.4rem 0 .2rem; font-size:.85rem; letter-spacing:.08em; color:var(--muted); }
+ul.days { list-style:none; padding:0; margin:0; }
+ul.days li { display:flex; gap:1rem; align-items:baseline; padding:.55rem 0;
+  border-bottom:1px solid var(--line); font-size:.92rem; }
+ul.days .d { flex:none; width:5.2rem; color:var(--accent); }
+ul.days .h { color:var(--muted); font-size:.85rem; overflow:hidden;
+  text-overflow:ellipsis; white-space:nowrap; }
+
+footer { margin-top:3.2rem; font-size:.78rem; color:var(--muted); }
+"""
+
+
+# ── HTML：渲染 ───────────────────────────────────────────────────────────────
+
+PAGE_JS = """
+(function(){try{
+var KR='aihot_read',KS='aihot_star',KF='aihot_filter';
+var get=function(k){return new Set(JSON.parse(localStorage.getItem(k)||'[]'))};
+var set=function(k,s){localStorage.setItem(k,JSON.stringify(Array.from(s)))};
+var read=get(KR),star=get(KS);
+var nav=document.querySelector('nav.top');
+var items=Array.prototype.slice.call(document.querySelectorAll('.item[data-id]'));
+if(nav&&items.length){
+  var b=document.createElement('button');b.id='unreadOnly';b.textContent='仅看未读';
+  if(localStorage.getItem(KF)==='1'){document.body.classList.add('hide-read');b.classList.add('on');}
+  b.onclick=function(){var on=localStorage.getItem(KF)!=='1';
+    localStorage.setItem(KF,on?'1':'0');document.body.classList.toggle('hide-read',on);
+    b.classList.toggle('on',on);};
+  nav.appendChild(b);
+}
+items.forEach(function(el){
+  var id=el.getAttribute('data-id');if(!id)return;
+  el.classList.toggle('read',read.has(id));
+  var t=el.querySelector('a.t');
+  if(t)t.addEventListener('click',function(){read.add(id);set(KR,read);el.classList.add('read');});
+  var body=el.querySelector('.body');
+  if(body){
+    var s=document.createElement('button');s.className='star'+(star.has(id)?' on':'');
+    s.textContent=star.has(id)?'★ 稍后读':'☆ 稍后读';
+    s.onclick=function(){if(star.has(id)){star.delete(id);s.classList.remove('on');s.textContent='☆ 稍后读';}
+      else{star.add(id);s.classList.add('on');s.textContent='★ 稍后读';}set(KS,star);};
+    var meta=body.querySelector('.meta');
+    if(meta)body.insertBefore(s,meta);else body.appendChild(s);
+  }
+});
+}catch(e){}})();
+"""
+
+
+def _page(title: str, body: str) -> str:
+    return ("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f"<title>{html.escape(title)}</title><style>{CSS}</style></head>"
+            f"<body><main>{body}</main><script>{PAGE_JS}</script></body></html>")
+
+
+def _topnav(left_right: list[str]) -> str:
+    return ('<nav class="top"><a href="index.html">归档</a><span class="grow"></span>'
+            + "".join(left_right) + "</nav>")
+
+
+def _sections_html(report: dict) -> tuple[str, int]:
+    """分类条目区块（日报/周报/月报共用），返回 (html, 条数)。"""
+    e = html.escape
+    parts, idx = [], 0
+    for sec in report.get("sections") or []:
+        items = sec.get("items") or []
+        if not items:
+            continue
+        label = sec.get("label", "")
+        parts.append(f'<h2 class="sec">{EMOJI.get(label, "📌")} {e(label)}'
+                     f'<span class="n">{len(items)}</span></h2>')
+        for it in items:
+            idx += 1
+            url, title = item_url(it), e(it.get("title", ""))
+            t = (f'<a class="t" href="{e(url)}">{title}</a>' if url
+                 else f'<span class="t">{title}</span>')
+            chips = []
+            if item_source(it):
+                chips.append(f'<span class="chip">{e(item_source(it))}</span>')
+            if ((it.get("links") or {}).get("aihot")):
+                chips.append(f'<a class="chip story" href="{e(it["links"]["aihot"])}">事件脉络</a>')
+            summary = e((it.get("summary") or "").strip())
+            parts.append(
+                f'<div class="item" data-id="{e(it.get("id", ""))}"><span class="num">{idx}</span>'
+                f'<div class="body">{t}'
+                + (f'<div class="meta">{"".join(chips)}</div>' if chips else "")
+                + (f"<p>{summary}</p>" if summary else "")
+                + "</div></div>")
+    return "".join(parts), idx
+
+
+def _flashes_html(report: dict) -> tuple[str, int]:
+    e = html.escape
+    flashes = report.get("flashes") or []
+    if not flashes:
+        return "", 0
+    rows = []
+    for f in flashes:
+        url, title = item_url(f), e(f.get("title", ""))
+        t = f'<a href="{e(url)}">{title}</a>' if url else title
+        src = f'<span class="src">{e(item_source(f))}</span>' if item_source(f) else ""
+        rows.append(f'<li><span class="dot">·</span><span>{t}</span>{src}</li>')
+    return (f'<h2 class="sec">⚡ 快讯<span class="n">{len(flashes)}</span></h2>'
+            f'<ul class="flashes">{"".join(rows)}</ul>'), len(flashes)
+
+
+def _security_html(state) -> str:
+    e = html.escape
+    projects = {}
+    try:
+        with open(SECURITY_CONFIG) as f:
+            projects = {p["repo"]: p for p in json.load(f)["projects"]}
+    except Exception:
+        pass
+    rows, total_new = [], 0
+    prev = {s["repo"]: s["stars"] for s in state.get("prev", [])}
+    for cur in state.get("current", []):
+        repo = cur["repo"]
+        proj = projects.get(repo, {})
+        name, url = proj.get("name", repo), proj.get("url") or f"https://github.com/{repo}"
+        diff = cur["stars"] - prev.get(repo, cur["stars"])
+        total_new += diff
+        days = (beijing_now().replace(tzinfo=None)
+                - datetime.strptime(cur["pushed"], "%Y-%m-%d")).days
+        status = "🟢" if days <= 3 else ("🟡" if days <= 14 else "🔴")
+        chips = [f'<span class="chip">⭐ {cur["stars"]}'
+                 + (f' <b class="stars">+{diff}</b>' if diff > 0 else "") + "</span>",
+                 f'<span class="chip">🍴 {cur["forks"]}</span>',
+                 f'<span class="chip">📝 {cur["issues"]}</span>',
+                 f'<span class="chip">🕐 {cur["pushed"]}</span>']
+        if cur.get("release") and cur["release"] != "N/A":
+            chips.append(f'<span class="chip">🏷️ {e(cur["release"])}</span>')
+        desc = e(proj.get("description", ""))
+        rows.append(
+            f'<div class="item"><span class="num">{status}</span><div class="body">'
+            f'<a class="t" href="{e(url)}">{e(name)}</a>'
+            f'<div class="meta">{"".join(chips)}</div>'
+            + (f"<p>{desc}</p>" if desc else "")
+            + "</div></div>")
+    checked = datetime.fromtimestamp(state.get("fetched_at", 0)).strftime("%m/%d")
+    note = (f"共 {len(rows)} 个项目 · 本期新增 {total_new} stars · {checked} 检查 · 每 3 天更新"
+            + (f" · ⚠️ {len(state['errors'])} 个拉取失败" if state.get("errors") else ""))
+    return (f'<h2 class="sec">🔐 安全项目追踪<span class="n">{len(rows)}</span></h2>'
+            + "".join(rows) + f'<footer style="margin-top:.6rem">{note}</footer>')
+
+
+def render_daily(report: dict, date: str, security_state=None) -> str:
+    e = html.escape
+    prev_d = (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
+    nav = []
+    if (ARCHIVE_DIR / f"{prev_d}.html").exists():
+        nav.append(f'<a href="{prev_d}.html">‹ 前一天</a>')
+    body = [_topnav(nav),
+            f'<header class="hero"><p class="kicker">AI HOT DAILY</p>'
+            f'<h1>AI 热点日报 <span class="date">{date.replace("-", ".")}</span></h1></header>']
+    lead = report.get("lead") or {}
+    if lead.get("leadParagraph") or lead.get("title"):
+        body.append('<div class="lead">'
+                    + (f'<p class="headline">📌 {e(lead["title"])}</p>' if lead.get("title") else "")
+                    + (f"<p>{e(lead.get('leadParagraph', ''))}</p>" if lead.get("leadParagraph") else "")
+                    + "</div>")
+    highlights = report.get("highlights") or []
+    if highlights:
+        body.append(f'<h2 class="sec">✨ 今日要点<span class="n">{len(highlights)}</span></h2>')
+        for it in highlights:
+            url, title = item_url(it), e(it.get("title", ""))
+            t = (f'<a class="t" href="{e(url)}">{title}</a>' if url
+                 else f'<span class="t">{title}</span>')
+            body.append(f'<div class="item" data-id="{e(it.get("id", ""))}"><span class="num">✨</span>'
+                        f'<div class="body">{t}</div></div>')
+    sec_html, n_sec = _sections_html(report)
+    flash_html, n_flash = _flashes_html(report)
+    body.append(sec_html)
+    if security_state and security_state.get("current"):
+        body.append(_security_html(security_state))
+    body.append(flash_html)
+    web = (report.get("links") or {}).get("aihot") or f"https://aihot.news/daily/{date}"
+    gen = (report.get("generatedAt") or "")[:16].replace("T", " ")
+    body.append(f"<footer>共 {n_sec + n_flash} 条 · 数据来自 "
+                f'<a href="https://aihot.news">aihot.news</a> · <a href="{e(web)}">网页版</a>'
+                + (f" · 生成于 {gen}" if gen else "") + "</footer>")
+    return _page(f"AI 日报 · {date}", "".join(body))
+
+
+def render_period(report: dict, kind: str) -> str:
+    e = html.escape
+    key = period_key(report)
+    word = "周报" if kind == "weekly" else "月报"
+    body = [_topnav([]),
+            f'<header class="hero"><p class="kicker">AI HOT {"WEEKLY" if kind == "weekly" else "MONTHLY"}</p>'
+            f'<h1>AI 热点{word} <span class="date">{key}</span></h1></header>']
+    if report.get("headline") or report.get("overview"):
+        body.append('<div class="lead">'
+                    + (f'<p class="headline">📌 {e(report["headline"])}</p>' if report.get("headline") else "")
+                    + (f"<p>{e(report.get('overview', ''))}</p>" if report.get("overview") else "")
+                    + "</div>")
+    sec_html, n = _sections_html(report)
+    body.append(sec_html)
+    web = (report.get("links") or {}).get("aihot") or ""
+    body.append(f"<footer>共 {n} 条 · {report.get('periodStart', '')} ~ {report.get('periodEnd', '')}"
+                f' · 数据来自 <a href="https://aihot.news">aihot.news</a>'
+                + (f' · <a href="{e(web)}">网页版</a>' if web else "") + "</footer>")
+    return _page(f"AI {word} · {key}", "".join(body))
+
+
+INDEX_JS = """
+const SEARCH = __SEARCH_DATA__;
+const box = document.getElementById('search');
+const out = document.getElementById('results');
+const meta = document.getElementById('search-meta');
+box.addEventListener('input', () => {
+  const q = box.value.trim().toLowerCase();
+  if (q.length < 2) { out.innerHTML = ''; meta.textContent = ''; return; }
+  const hits = SEARCH.filter(x => (x.t + ' ' + x.s).toLowerCase().includes(q)).slice(0, 50);
+  meta.textContent = hits.length ? `${hits.length} 条结果` : '';
+  out.innerHTML = hits.map(x =>
+    `<li><a class="r-t" href="${x.p}">${x.t}</a>` +
+    (x.u ? ` · <a class="r-m" href="${x.u}">原文</a>` : '') +
+    `<div class="r-m">${x.d}</div>` +
+    (x.s ? `<div class="r-m">${x.s}</div>` : '') + `</li>`
+  ).join('') || '<li><div class="r-m">没有匹配的条目</div></li>';
+});
+document.addEventListener('keydown', ev => {
+  if (ev.key === '/' && document.activeElement !== box) { ev.preventDefault(); box.focus(); }
+});
+try {
+  const stars = new Set(JSON.parse(localStorage.getItem('aihot_star') || '[]'));
+  const later = SEARCH.filter(x => x.i && stars.has(x.i));
+  const t = document.getElementById('later-title'), u = document.getElementById('later');
+  if (later.length) {
+    t.hidden = false;
+    u.innerHTML = later.map(x =>
+      `<li><a class="d" href="${x.p}">${x.d}</a><span class="h">${x.t}</span></li>`).join('');
+  }
+} catch (e) {}
+"""
+
+
+def _lead_title_of(date: str) -> str:
+    try:
+        r = json.loads((CACHE_DIR / f"report-{date}.json").read_text())["data"]["report"]
+        return (r.get("lead") or {}).get("title", "")
+    except Exception:
+        return ""
+
+
+def render_index(periods: list[tuple[str, str, str]]) -> str:
+    """periods: [(文件名, 标签, headline)]；按月分组列日报，附本地搜索。"""
+    entries, months, cur = [], [], None
+    for p in sorted(ARCHIVE_DIR.glob("????-??-??.html"), reverse=True):
+        d = p.stem
+        ym = d[:7]
+        if ym != cur:
+            cur = ym
+            months.append((ym, []))
+        months[-1][1].append(d)
+
+    cards = "".join(
+        f'<a class="period-card glass" href="{fn}.html"><div class="k">{label}</div>'
+        f'<div class="h">{html.escape(headline or "查看完整内容")}</div></a>'
+        for fn, label, headline in periods)
+
+    month_html = []
+    for ym, days in months:
+        rows = []
+        for d in days:
+            wd = "一二三四五六日"[datetime.strptime(d, "%Y-%m-%d").weekday()]
+            h = html.escape(_lead_title_of(d))
+            rows.append(f'<li><a class="d" href="{d}.html">{d[5:].replace("-", "/")} 周{wd}</a>'
+                        + (f'<span class="h">{h}</span>' if h else "") + "</li>")
+        month_html.append(f'<h3 class="month">{ym[:4]} 年 {int(ym[5:])} 月</h3>'
+                          f'<ul class="days">{"".join(rows)}</ul>')
+
+    # 本地搜索索引：全部已归档页面的条目标题/摘要
+    index = []
+    for p in sorted(ARCHIVE_DIR.glob("????-??-??.html")):
+        try:
+            r = json.loads((CACHE_DIR / f"report-{p.stem}.json").read_text())["data"]["report"]
+        except Exception:
+            continue
+        for sec in r.get("sections") or []:
+            for it in sec.get("items") or []:
+                if it.get("title"):
+                    index.append({"t": it["title"], "s": (it.get("summary") or "")[:90],
+                                  "d": p.stem, "p": p.name, "u": item_url(it), "i": it.get("id", "")})
+    for fn, _, _ in periods:
+        kind = "weekly" if "W" in fn else "monthly"
+        try:
+            r = json.loads((CACHE_DIR / f"{kind}-latest.json").read_text())["data"]["report"]
+        except Exception:
+            continue
+        for sec in r.get("sections") or []:
+            for it in sec.get("items") or []:
+                if it.get("title"):
+                    index.append({"t": it["title"], "s": (it.get("summary") or "")[:90],
+                                  "d": fn, "p": fn + ".html", "u": item_url(it), "i": it.get("id", "")})
+
+    data = json.dumps(index, ensure_ascii=False).replace("</", "<\\/")
+    body = ('<nav class="top"><span>AI HOT · 本地归档</span><span class="grow"></span></nav>'
+            '<header class="hero"><p class="kicker">ARCHIVE</p>'
+            '<h1>AI 热点日报 · 归档</h1></header>'
+            + (f'<div class="period-cards">{cards}</div>' if cards else "")
+            + '<input id="search" class="glass" type="search" placeholder="搜索标题 / 摘要…（本地索引，按 / 聚焦）" autocomplete="off">'
+            + '<p class="search-meta" id="search-meta"></p><ul id="results"></ul>'
+            + '<h2 class="sec" id="later-title" hidden>⭐ 稍后读</h2><ul id="later" class="days"></ul>'
+            + "".join(month_html)
+            + f"<script>{INDEX_JS.replace('__SEARCH_DATA__', data)}</script>")
+    return _page("AI 日报归档", body)
+
+
+# ── HTML：落盘编排 ───────────────────────────────────────────────────────────
+
+def write_daily_page(report: dict, date: str) -> Path:
+    out = ARCHIVE_DIR / f"{date}.html"
+    security = fetch_security() if date == beijing_date() else None
+    atomic_write(out, render_daily(report, date, security))
+    return out
+
+
+def write_period_page(kind: str) -> str | None:
+    report = fetch_period(kind)
+    if not report:
+        return None
+    key = period_key(report)
+    if key:
+        atomic_write(ARCHIVE_DIR / f"{key}.html", render_period(report, kind))
+    return key
+
+
+def write_index() -> None:
+    periods = []
+    for kind, label in (("weekly", "🗓️ 本周回顾"), ("monthly", "📅 本月回顾")):
+        try:
+            r = json.loads((CACHE_DIR / f"{kind}-latest.json").read_text())["data"]["report"]
+            key = period_key(r)
+            if key and (ARCHIVE_DIR / f"{key}.html").exists():
+                periods.append((key, f"{label} · {key}", r.get("headline") or ""))
+        except Exception:
+            pass
+    atomic_write(ARCHIVE_DIR / "index.html", render_index(periods))
+
+
+# ── SwiftBar 菜单 ────────────────────────────────────────────────────────────
+# 协议规则（2.1.1 源码验证）：首个 --- 前只允许 1 行（多行会被 5 秒轮播，
+# 带 href 的标题行会把点击图标变成打开链接）；子项用行首 --，submenu= 不支持。
+
+def sb_clean(s: str) -> str:
+    return s.replace("|", "／").replace("\n", " ").strip()
+
+
+def sb_trunc(s: str, n: int) -> str:
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def render_menu(report, date, html_path, error, security, hot, resets) -> str:
+    if report is None:
+        lines = ["📰! | color=#FF3B30", "---",
+                 "AI 日报暂时拉不到 | size=13",
+                 "打开网页版 | href=https://aihot.news/daily/" + date, "---",
+                 "立即刷新 | refresh=true terminal=false"]
+        if error:
+            lines.insert(3, sb_trunc(sb_clean(error), 80) + " | size=12 color=#98989d")
+        return "\n".join(lines)
+
+    web = (report.get("links") or {}).get("aihot") or f"https://aihot.news/daily/{date}"
+    fresh = "" if date == beijing_date() else " · 最新一期"
+    # 未读角标：今天日报已发布且尚未通过菜单打开过 → 图标旁显示条数
+    badge = ""
+    if date == beijing_date() and read_state().get("opened") != date:
+        badge = (" " + str(sum(len(s.get("items") or []) for s in report.get("sections") or [])
+                           + len(report.get("flashes") or [])))
+    # 图标：标题行写 :sf符号名: 语法，symbolize 默认开启会把它渲染成 SF Symbol
+    # （sfimage= 只作用于下拉菜单项，状态栏标题行不认）
+    lines = [f":sparkles:{badge}", "---",
+             f"AI 热点日报 · {date[5:].replace('-', '/')}{fresh} | size=15 href={web}",
+             "热榜 · 周月报 · 额度重置 · 本地归档搜索 · 零 token | size=11 color=#98989d"]
+
+    # 热榜
+    hot_items = (hot or {}).get("items") or []
+    if hot_items:
+        lines += ["---", f"🔥 实时热榜 · {len(hot_items)} | size=13"]
+        for it in hot_items:
+            title = sb_trunc(sb_clean(it.get("title", "")), 52)
+            links = it.get("links") or {}
+            url = links.get("story") or links.get("aihot") or ""
+            lines.append(f"--{it.get('rank', '')}. {title} · {it.get('sourceCount', 0)}源"
+                         + (f" | href={url}" if url else ""))
+
+    # 要点 / 分类 / 快讯
+    def children(rows, flash=False):
+        for it in rows:
+            title = sb_trunc(sb_clean(it.get("title", "")), 60)
+            if flash and item_source(it):
+                title += f" — {sb_trunc(sb_clean(item_source(it)), 18)}"
+            url = item_url(it)
+            # 参数必须在 | 之后：漏掉管道符会让 href 变成正文，菜单项失去动作而显示为灰色
+            lines.append(f"--{title}" + (f" | href={url}" if url else ""))
+
+    highlights = report.get("highlights") or []
+    if highlights:
+        lines += ["---", f"✨ 今日要点 · {len(highlights)} | size=13"]
+        children(highlights)
+    for sec in report.get("sections") or []:
+        items = sec.get("items") or []
+        if not items:
+            continue
+        label = sec.get("label", "")
+        lines += ["---", f"{EMOJI.get(label, '📌')} {label} · {len(items)} | size=13"]
+        children(items)
+    flashes = report.get("flashes") or []
+    if flashes:
+        lines += ["---", f"⚡ 快讯 · {len(flashes)} | size=13"]
+        children(flashes, flash=True)
+
+    # 安全追踪
+    current = (security or {}).get("current") or []
+    if current:
+        projects = {}
+        try:
+            with open(SECURITY_CONFIG) as f:
+                projects = {p["repo"]: p for p in json.load(f)["projects"]}
+        except Exception:
+            pass
+        prev = {s["repo"]: s["stars"] for s in (security or {}).get("prev", [])}
+        lines += ["---", f"🔐 安全追踪 · {len(current)} | size=13"]
+        for cur in current:
+            name = sb_trunc(sb_clean(projects.get(cur["repo"], {}).get("name", cur["repo"])), 36)
+            diff = cur["stars"] - prev.get(cur["repo"], cur["stars"])
+            days = (beijing_now().replace(tzinfo=None)
+                    - datetime.strptime(cur["pushed"], "%Y-%m-%d")).days
+            dot = "🟢" if days <= 3 else ("🟡" if days <= 14 else "🔴")
+            title = f"{dot} {name} ⭐{cur['stars']}" + (f" +{diff}" if diff > 0 else "")
+            url = projects.get(cur["repo"], {}).get("url") or f"https://github.com/{cur['repo']}"
+            lines.append(f"--{title} | href={url}")
+
+    # 额度重置
+    if resets:
+        lines += ["---", "⏱️ 额度重置 | size=13"]
+        for slug, name in RESET_PRODUCTS:
+            events = (resets.get(slug) or {}).get("events") or []
+            if events:
+                ev = events[-1]
+                when = (ev.get("createdAt") or "")[:16].replace("T", " ")[5:]
+                lines.append(f"--{name} · {sb_trunc(sb_clean(ev.get('title', '')), 36)} · {when}")
+            else:
+                lines.append(f"--{name} · 近 7 天无重置 | color=#98989d")
+
+    # 入口
+    lines += ["---"]
+    if html_path and html_path.exists():
+        lines.append(f"打开今日日报 | bash={Path.home() / 'bin' / 'swiftbar' / 'open-page.sh'} "
+                     f"param1={html_path} terminal=false")
+    for kind, label in (("weekly", "本周回顾"), ("monthly", "本月回顾")):
+        try:
+            r = json.loads((CACHE_DIR / f"{kind}-latest.json").read_text())["data"]["report"]
+            key = period_key(r)
+            if key and (ARCHIVE_DIR / f"{key}.html").exists():
+                lines.append(f"{label} · {key} | bash=/usr/bin/open "
+                             f"param1={ARCHIVE_DIR / (key + '.html')} terminal=false")
+        except Exception:
+            pass
+    lines.append(f"归档 · 搜索 | bash=/usr/bin/open param1={ARCHIVE_DIR / 'index.html'} terminal=false")
+    lines.append("---")
+    lines.append("立即刷新 | refresh=true terminal=false")
+    return "\n".join(lines)
+
+
+# ── 早报通知 ─────────────────────────────────────────────────────────────────
+
+def notify_daily() -> None:
+    """日报发布后的 macOS 原生通知（launchd 每天 08:15/08:45/09:15 调，哨兵保证只发一次）。"""
+    date = beijing_date()
+    sentinel = CACHE_DIR / f"notified-{date}"
+    if sentinel.exists() or read_state().get("opened") == date:
+        return  # 今天已通知过，或你已经读过了
+    report = fetch_report(date)
+    if not report:
+        return  # 还没发布，等下一次
+    n = (sum(len(s.get("items") or []) for s in report.get("sections") or [])
+         + len(report.get("flashes") or []))
+    lead = ((report.get("lead") or {}).get("title") or "今日要点已就绪")[:60].replace('"', '\\"')
+    try:
+        subprocess.run(["osascript", "-e",
+                        f'display notification "{lead}（共 {n} 条）" '
+                        f'with title "AI 热点日报 · {date}" subtitle "点菜单栏 ✨ 阅读"'],
+                       timeout=15)
+        sentinel.touch()
+    except Exception as e:
+        log_error("notify", e)
+
+
+# ── 命令入口 ─────────────────────────────────────────────────────────────────
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="AI HOT 本地阅读器")
+    ap.add_argument("--swiftbar", action="store_true", help="输出 SwiftBar 菜单文本")
+    ap.add_argument("--date", help="生成指定日期的 HTML 页面")
+    ap.add_argument("--backfill", type=int, default=0, help="回填最近 N 天归档")
+    ap.add_argument("--refresh-security", action="store_true", help="强制刷新安全追踪")
+    ap.add_argument("--mark-opened", metavar="DATE", help="标记某日日报已读（清菜单角标）")
+    ap.add_argument("--notify", action="store_true", help="日报已发布则发系统通知（launchd 定时调用）")
+    args = ap.parse_args()
+
+    if args.mark_opened:
+        mark_opened(args.mark_opened)
+        return
+
+    if args.notify:
+        notify_daily()
+        return
+
+    if args.refresh_security:
+        state = fetch_security(force=True)
+        n = len((state or {}).get("current") or [])
+        print(f"security: {n} ok, {len((state or {}).get('errors') or [])} failed")
+        return
+
+    if args.date:
+        report = fetch_report(args.date)
+        if not report:
+            sys.exit(f"ERROR: {args.date} 日报拉取失败")
+        print(write_daily_page(report, args.date))
+        write_index()
+        return
+
+    if args.backfill:
+        ok, miss = 0, []
+        for i in range(args.backfill):
+            d = beijing_date(-i)
+            report = fetch_report(d)
+            if report:
+                write_daily_page(report, d)
+                ok += 1
+            else:
+                miss.append(d)
+        write_period_page("weekly")
+        write_period_page("monthly")
+        write_index()
+        print(f"backfill: {ok} ok, missing: {', '.join(miss) or '-'}")
+        return
+
+    # 常规模式（SwiftBar 每 30 分钟调）：取数 → 页面 → 菜单
+    error = None
+    latest = load_latest_report()
+    report, date = latest if latest else (None, beijing_date())
+    html_path = None
+    try:
+        if report:
+            html_path = write_daily_page(report, date)
+        write_period_page("weekly")
+        write_period_page("monthly")
+        write_index()
+    except Exception as e:
+        log_error("pages", e)
+        error = error or "页面生成异常（菜单不受影响）"
+
+    if not args.swiftbar:
+        return
+    try:
+        security = fetch_security() or None
+        hot = fetch_hot()
+        resets = fetch_resets()
+        if report is None:
+            error = error or "aihot.news 不可达或当日报告未发布"
+        print(render_menu(report, date, html_path, error, security, hot, resets))
+    except Exception as e:  # 菜单兜底：任何异常都不能让菜单栏空白
+        log_error("menu", e)
+        print("📰\n---\n菜单生成异常（详见 errors.log） | color=#FF3B30\n---\n立即刷新 | refresh=true terminal=false")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.ai.daily-notify</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>__PYTHON__</string>
+        <string>__HOME__/bin/ai-daily-report.py</string>
+        <string>--notify</string>
+    </array>
+
+    <!-- 日报 08:00 发布；三个时间点兜底，哨兵保证只通知一次 -->
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>15</integer></dict>
+        <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>45</integer></dict>
+        <dict><key>Hour</key><integer>9</integer><key>Minute</key><integer>15</integer></dict>
+    </array>
+
+    <key>StandardOutPath</key>
+    <string>__HOME__/.cache/ai-daily/notify.log</string>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/.cache/ai-daily/notify.log</string>
+
+    <!-- 关机错过定时点时，开机登录即补查（哨兵保证与定时触发合计每天最多一条） -->
+    <key>RunAtLoad</key>
+    <true/>
+</dict>
+</plist>
