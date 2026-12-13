@@ -3,6 +3,7 @@
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
 ## 2026-12-13
+- feat: 接口哨兵——唯一取数咽喉记录八族健康(HTTP码/连续失败/schemaVersion指纹)，上游变更(406/429/结构破坏/版本跳变)主动报警：系统通知(每族24h去重)+菜单⚠角标与异常行；修复并发原子写 tmp 冲突(pid+线程号唯一化)
 - fix: 状态栏改纯文字「热点」——macOS26 状态栏不渲染符号附件（AX title 实证）；helpers 移出插件目录
 - fix: 状态栏标题改「:sparkles: 热点」——macOS26 状态栏对符号附件渲染不可靠，文字兜底永显；helpers 移出插件目录（open-page/watchdog 不再被当插件每小时误执行）
 - fix: sync.sh 跟随插件改名 1h；watchdog 显式 exit 0

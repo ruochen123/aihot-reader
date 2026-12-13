@@ -18,6 +18,7 @@ import html
 import json
 import os
 import subprocess
+import threading
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -71,9 +72,9 @@ def log_error(scope: str, exc) -> None:
 
 
 def atomic_write(path: Path, text: str) -> None:
-    """先写临时文件再替换，浏览器永远不会读到半截页面。"""
+    """先写临时文件再替换；tmp 名含 pid+线程号，并发写同一目标不会互相踩踏。"""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp = path.with_suffix(f"{path.suffix}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text(text)
     tmp.replace(path)
 
@@ -90,16 +91,144 @@ def write_if_changed(path: Path, text: str) -> bool:
 
 
 def http_get_json(url: str):
+    # -w 附带 HTTP 状态码（哨兵需要区分 406/429/403 等上游变更类型）
     r = subprocess.run(
         ["curl", "-sf", "--compressed", "-H", f"User-Agent: {UA}",
-         "--connect-timeout", "8", "--max-time", "20", url],
+         "--connect-timeout", "8", "--max-time", "20", "-w", "\n%{http_code}", url],
         capture_output=True, text=True, timeout=30)
-    if r.returncode != 0 or not r.stdout.strip():
+    body, _, code = (r.stdout or "").rpartition("\n")
+    if r.returncode != 0 or not body.strip():
+        sentinel_record(url, code or "net", None)
         return None
     try:
-        return json.loads(r.stdout)
+        data = json.loads(body)
     except json.JSONDecodeError:
+        sentinel_record(url, code or "?", None)
         return None
+    sentinel_record(url, code, data)
+    return data
+
+
+# ── 接口哨兵：在唯一取数咽喉上记录健康状态，上游变更主动报警 ────────────────
+# 检测三类变更：HTTP 异常（406/429/403…）、schemaVersion 跳变、响应结构破坏。
+# 报警双通道：系统通知（每族 24h 去重）+ 菜单状态行 ⚠（被动可见）。
+
+API_HEALTH = CACHE_DIR / "api-health.json"
+ALERT_REAFTER = 86400
+
+
+def _family(url: str) -> str:
+    for key, fam in (("/dailies", "日报"), ("/hot-topics", "热榜"),
+                     ("/weeklies", "周报"), ("/monthlies", "月报"),
+                     ("-resets", "额度重置"), ("/selected", "精选镜像"),
+                     ("/stories", "事件"), ("/items", "条目")):
+        if key in url:
+            return fam
+    return "其他"
+
+
+def _validate(family: str, data) -> tuple[bool, str]:
+    """结构校验：返回 (ok, 原因)。None 数据在 http 层已记，这里查形状与版本。"""
+    if not isinstance(data, dict):
+        return False, "响应不是对象"
+    ver = data.get("schemaVersion")
+    if family != "其他" and ver is None:
+        return False, "缺 schemaVersion"
+    checks = {
+        "日报": lambda: isinstance(data.get("report"), dict) and isinstance(data["report"].get("sections"), list),
+        "周报": lambda: isinstance(data.get("report"), dict) and data["report"].get("week"),
+        "月报": lambda: isinstance(data.get("report"), dict) and data["report"].get("month"),
+        "热榜": lambda: isinstance(data.get("items"), list),
+        "额度重置": lambda: "events" in data,
+        "精选镜像": lambda: "items" in data or "changes" in data,
+        "事件": lambda: isinstance(data.get("story"), dict),
+        "条目": lambda: isinstance(data.get("items"), list),
+    }
+    fn = checks.get(family)
+    if fn and not fn():
+        return False, "结构不符合已知 schema"
+    return True, ""
+
+
+def sentinel_record(url: str, status: str, data) -> None:
+    family = _family(url)
+    if family == "其他":
+        return  # 只哨 aihot 八族；GitHub 在安全板块有自己的降级提示
+    try:
+        health = json.loads(API_HEALTH.read_text())
+    except Exception:
+        health = {}
+    fam = health.get(family) or {"failures": 0}
+
+    ok, reason = (True, "") if data is not None else (False, f"HTTP {status}")
+    if data is not None:
+        vok, vreason = _validate(family, data)
+        if not vok:
+            ok, reason = False, vreason
+        ver = data.get("schemaVersion")
+        seen = fam.get("schema_seen")
+        if ver is not None and seen is not None and str(ver) != str(seen):
+            ok, reason = False, f"schemaVersion {seen}→{ver}"
+
+    if ok:
+        seen = fam.get("schema_seen")
+        if isinstance(data, dict) and data.get("schemaVersion") is not None:
+            seen = data["schemaVersion"]
+        fam.update({"failures": 0, "last_ok": time.time(), "last_status": status,
+                    "schema_seen": seen})
+    else:
+        fam["failures"] = fam.get("failures", 0) + 1
+        fam["last_fail"] = time.time()
+        fam["last_status"] = status
+        fam["last_reason"] = reason
+        import re as _re
+        m = _re.search(r"→(\S+)$", reason)
+        if "schemaVersion" in reason:
+            fam["schema_changed"] = reason
+            if m:
+                fam["schema_seen"] = m.group(1)
+    health[family] = fam
+    try:
+        atomic_write(API_HEALTH, json.dumps(health, ensure_ascii=False, indent=1))
+    except Exception as e:
+        log_error("sentinel:save", e)
+
+
+def degraded_families(min_failures: int = 2) -> list[str]:
+    try:
+        health = json.loads(API_HEALTH.read_text())
+    except Exception:
+        return []
+    return [fam for fam, st in health.items()
+            if st.get("failures", 0) >= min_failures or st.get("schema_changed")]
+
+
+def sentinel_alert_if_degraded() -> None:
+    """后台构建尾部调用：对降级族发系统通知（每族 24h 最多一次）。"""
+    bad = degraded_families(3)  # 通知阈值高于菜单角标
+    if not bad:
+        return
+    health = json.loads(API_HEALTH.read_text())
+    now = time.time()
+    for fam in bad:
+        st = health.get(fam) or {}
+        if now - st.get("alerted_at", 0) < ALERT_REAFTER:
+            continue
+        st["alerted_at"] = now
+        detail = st.get("last_reason") or f"连续失败 {st.get('failures')} 次"
+        try:
+            subprocess.run(["osascript", "-e",
+                            f'display notification "{sb_trunc(sb_clean(detail), 60)}" '
+                            f'with title "AI 热点 · {fam}接口异常" '
+                            f'subtitle "菜单可能有区块缺失，其余功能不受影响"'],
+                           timeout=15)
+            log_error(f"sentinel:{fam}", Exception(detail))  # 报警同时进 errors.log
+        except Exception as e:
+            log_error(f"sentinel:notify:{fam}", e)
+    try:
+        atomic_write(API_HEALTH, json.dumps(health, ensure_ascii=False, indent=1))
+    except Exception as e:
+        log_error("sentinel:save", e)
 
 
 def cached_json(url: str, cache_name: str, ttl: int):
@@ -667,6 +796,10 @@ def build_all() -> None:
             housekeep()
         except Exception as e2:
             log_error("housekeep", e2)
+        try:
+            sentinel_alert_if_degraded()
+        except Exception as e2:
+            log_error("sentinel:alert", e2)
         write_index()
     except Exception as e:
         log_error("build", e)
@@ -1545,8 +1678,13 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
     # （sfimage= 只作用于下拉菜单项，状态栏标题行不认）
     # 排版原则：活信息优先（热榜→要点→快讯→分类），动作沉底；分区用 SF Symbols
     # （单色、字重统一、自动适配深浅色），不用 emoji（色彩杂、跨版本渲染不一致）。
-    lines = [f"热点{badge}", "---",
+    deg = degraded_families(2)
+    warn = " ⚠" if deg else ""
+    lines = [f"热点{badge}{warn}", "---",
              f"AI 热点日报 · {date[5:].replace('-', '/')}{fresh} | size=14 href={web}"]
+    if deg:
+        lines.append("⚠ 接口异常：" + "、".join(deg) +
+                     " | size=11 color=#FF9F0A href=https://aihot.news")
 
     # 热榜
     hot_items = (hot or {}).get("items") or []
