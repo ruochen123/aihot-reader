@@ -79,14 +79,18 @@ def atomic_write(path: Path, text: str) -> None:
     tmp.replace(path)
 
 
+CHANGED: set = set()  # 本次构建中内容发生变化的页面（用于触发菜单重渲染）
+
+
 def write_if_changed(path: Path, text: str) -> bool:
-    """内容未变则跳过写盘（省 IO，也让构建幂等安静）。"""
+    """内容未变则跳过写盘（省 IO，也让构建幂等安静）。变更会记入 CHANGED。"""
     try:
         if path.exists() and path.read_text() == text:
             return False
     except Exception:
         pass
     atomic_write(path, text)
+    CHANGED.add(path.name)
     return True
 
 
@@ -792,6 +796,13 @@ def build_all() -> None:
             build_discover_page()            # 先发现后索引，归档页才能带上入口
         except Exception as e2:
             log_error("discover", e2)
+        # 内容有变化 → 让 SwiftBar 立刻重渲染菜单（否则要等下个整点周期）。
+        # 仅在 SwiftBar 运行时触发；变更跳写保证不会形成刷新循环。
+        if CHANGED and subprocess.run(["pgrep", "-x", "SwiftBar"],
+                                      capture_output=True).returncode == 0:
+            subprocess.Popen(["open", "swiftbar://refreshplugin?name=ai-daily"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
         try:
             housekeep()
         except Exception as e2:
