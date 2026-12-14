@@ -3,6 +3,7 @@
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
 ## 2026-12-14
+- fix: 幽灵状态项治理——swiftbar-refresh 改优雅退出（osascript quit 替代 killall）；watchdog v2 降为纯进程存活拉起（AX 点击菜单+强杀组合是幽灵项成因），待用户注销/重启清场后再评估恢复
 - fix: sitemap 追踪改增量 diff 语义——构建型站点的 lastmod 是假信号，改为已知URL集合对比、只报新增页面（首跑播种基线）；修复首跑 blob=None 崩溃
 - feat: 博主追踪支持 sitemap 类型——新增 MakerJackie Skills 精选站（279 页知识库，sitemap lastmod 增量，/skills/ 路径过滤）；现有博主 3 位
 - feat: 博主动态追踪——歸藏/花叔 RSS 文章 + GitHub 新仓库（配置驱动 ~/bin/bloggers.json，可增删博主）；菜单「博主动态」子菜单 + bloggers.html 页面，6h 更新零 token

@@ -10,7 +10,7 @@
     <array>
         <string>/bin/zsh</string>
         <string>-c</string>
-        <string>killall SwiftBar 2&gt;/dev/null || true; sleep 2; open -a SwiftBar</string>
+        <string>osascript -e 'tell application "SwiftBar" to quit' 2&gt;/dev/null; sleep 2; open -a SwiftBar</string>
     </array>
 
     <!-- 每天 4 次全量重建 SwiftBar 菜单（08:05 早报前 / 午间 / 傍晚 / 夜间），
