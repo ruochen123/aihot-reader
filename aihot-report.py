@@ -750,27 +750,36 @@ def _parse_sitemap(xml_text: str, filter_sub: str = "", limit: int = 6) -> list:
 
 def cached_sitemap(url: str, cache_name: str, ttl: int, filter_sub: str = "",
                    limit: int = 6) -> list:
+    """sitemap 增量追踪：对比已知 URL 集合，只报新增页面（构建型站点
+    的 lastmod 全是构建日期，按时间排序是假信号）。首跑播种基线。"""
     cache = CACHE_DIR / cache_name
-    blob = None
+    blob = {}
     try:
-        blob = json.loads(cache.read_text())
+        blob = json.loads(cache.read_text()) or {}
     except Exception:
-        blob = None
+        blob = {}
     if blob and time.time() - blob.get("fetched_at", 0) < ttl:
         return blob.get("items") or []
     r = subprocess.run(
         ["curl", "-sfL", "--compressed", "-H", f"User-Agent: {UA}",
          "--connect-timeout", "8", "--max-time", "25", url],
         capture_output=True, text=True, timeout=30)
-    items = _parse_sitemap(r.stdout, filter_sub, limit) if r.returncode == 0 else []
-    if items:
-        try:
-            atomic_write(cache, json.dumps({"fetched_at": time.time(), "items": items},
-                                           ensure_ascii=False))
-        except Exception as e:
-            log_error(f"sitemap:{cache_name}", e)
-        return items
-    return blob.get("items") or []
+    current = _parse_sitemap(r.stdout, filter_sub, limit=500) if r.returncode == 0 else []
+    known = set(blob.get("known") or [])
+    if not current:
+        return blob.get("items") or []
+    if not known:  # 首跑播种：展示最近的几页作初始内容，全部记为已知
+        items = current[:limit]
+    else:
+        items = [it for it in current if it["u"] not in known]
+    known.update(it["u"] for it in current)
+    try:
+        atomic_write(cache, json.dumps(
+            {"fetched_at": time.time(), "items": items, "known": sorted(known)},
+            ensure_ascii=False))
+    except Exception as e:
+        log_error(f"sitemap:{cache_name}", e)
+    return items
 
 
 def cached_feed(url: str, cache_name: str, ttl: int, limit: int = 10) -> list:

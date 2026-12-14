@@ -3,6 +3,7 @@
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
 ## 2026-12-14
+- fix: sitemap 追踪改增量 diff 语义——构建型站点的 lastmod 是假信号，改为已知URL集合对比、只报新增页面（首跑播种基线）；修复首跑 blob=None 崩溃
 - feat: 博主追踪支持 sitemap 类型——新增 MakerJackie Skills 精选站（279 页知识库，sitemap lastmod 增量，/skills/ 路径过滤）；现有博主 3 位
 - feat: 博主动态追踪——歸藏/花叔 RSS 文章 + GitHub 新仓库（配置驱动 ~/bin/bloggers.json，可增删博主）；菜单「博主动态」子菜单 + bloggers.html 页面，6h 更新零 token
 - fix: 哨兵观测断层——快速路径成功也记录哨兵（此前快速路径焐热缓存后，构建路径不再真拉，失败计数永远无法清零，⚠ 常挂）
