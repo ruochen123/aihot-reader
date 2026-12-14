@@ -1,0 +1,18 @@
+{
+  "bloggers": [
+    {
+      "name": "歸藏 Guizang",
+      "rss": "https://guizang.ai/rss.xml",
+      "site": "https://www.guizang.ai",
+      "github": "op7418",
+      "note": "AI 工具箱 · AIGC 周刊 · CodePilot · 一系列设计 Skill"
+    },
+    {
+      "name": "花叔",
+      "rss": "https://huasheng.ai/feed.xml",
+      "site": "https://www.huasheng.ai",
+      "github": "alchaincyf",
+      "note": "AI 编程橙皮书 · 花叔Design · 女娲/达尔文 Skill"
+    }
+  ]
+}

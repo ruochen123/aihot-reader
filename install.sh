@@ -30,6 +30,7 @@ sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/ai-daily.1h.sh" > "$PLUGIN_DI
 sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/open-page.sh"    > "$PREFIX/open-page.sh"
 sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/watchdog.sh"      > "$PREFIX/watchdog.sh"
 cp "$SRC_DIR/config/ai-security-projects.json" "$PREFIX/ai-security-projects.json"
+cp "$SRC_DIR/config/bloggers.json" "$PREFIX/bloggers.json"
 chmod +x "$PREFIX/ai-daily-report.py" "$PLUGIN_DIR/ai-daily.1h.sh" "$PREFIX/open-page.sh" "$PREFIX/watchdog.sh"
 echo "✓ 已安装到 $PREFIX（插件在 $PLUGIN_DIR）"
 

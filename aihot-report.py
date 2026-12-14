@@ -48,6 +48,10 @@ TTL = {  # 秒；注意 API 限额：每 IP 每小时 150 次（与浏览器共�
 RESET_PRODUCTS = [("codex", "Codex"), ("claude", "Claude"),
                   ("antigravity", "Antigravity"), ("grok-bot", "Grok Bot")]
 
+# 博主动态（RSS + GitHub 新仓库，配置见 ~/bin/bloggers.json，可自行增删博主）
+BLOGGERS_CONFIG = Path.home() / "bin" / "bloggers.json"
+BLOGGERS_TTL = 6 * 3600
+
 
 # ── 基础工具 ─────────────────────────────────────────────────────────────────
 
@@ -675,6 +679,164 @@ def build_discover_page():
     return len(ranked)
 
 
+# ── 博主动态：RSS 文章 + GitHub 新仓库（配置驱动，零 token）────────────────
+
+def _parse_feed(xml_text: str, limit: int = 10) -> list:
+    """极简 RSS2.0/Atom 解析，返回 [{t,u,d}]。"""
+    import xml.etree.ElementTree as ET
+    from email.utils import parsedate_to_datetime
+    try:
+        root = ET.fromstring(xml_text)
+    except Exception:
+        return []
+    items: list = []
+
+    def _date(s: str) -> str:
+        s = (s or "").strip()
+        try:
+            return parsedate_to_datetime(s).strftime("%m/%d")
+        except Exception:
+            pass
+        try:
+            return datetime.fromisoformat(s.replace("Z", "+00:00")).strftime("%m/%d")
+        except Exception:
+            return s[:10] if len(s) >= 10 else ""
+
+    for it in root.iter():
+        tag = it.tag.rsplit("}", 1)[-1]
+        if tag != "item" and tag != "entry":
+            continue
+        title = link = date = ""
+        for ch in it:
+            ctag = ch.tag.rsplit("}", 1)[-1]
+            if ctag == "title":
+                title = (ch.text or "").strip()
+            elif ctag == "link":
+                link = (ch.get("href") or ch.text or "").strip()
+            elif ctag in ("pubDate", "published", "updated", "date"):
+                date = date or _date(ch.text)
+        if title:
+            items.append({"t": title, "u": link, "d": date})
+        if len(items) >= limit:
+            break
+    return items
+
+
+def cached_feed(url: str, cache_name: str, ttl: int, limit: int = 10) -> list:
+    cache = CACHE_DIR / cache_name
+    blob = None
+    try:
+        blob = json.loads(cache.read_text())
+    except Exception:
+        blob = None
+    if blob and time.time() - blob.get("fetched_at", 0) < ttl:
+        return blob.get("items") or []
+    r = subprocess.run(
+        ["curl", "-sfL", "--compressed", "-H", f"User-Agent: {UA}",
+         "--connect-timeout", "8", "--max-time", "20", url],
+        capture_output=True, text=True, timeout=30)
+    items = _parse_feed(r.stdout, limit) if r.returncode == 0 else []
+    if items:
+        try:
+            atomic_write(cache, json.dumps({"fetched_at": time.time(), "items": items},
+                                           ensure_ascii=False))
+        except Exception as e:
+            log_error(f"feed:{cache_name}", e)
+        return items
+    return blob.get("items") or []
+
+
+def fetch_bloggers() -> list:
+    try:
+        with open(BLOGGERS_CONFIG) as f:
+            bloggers = json.load(f)["bloggers"]
+    except Exception as e:
+        log_error("bloggers:config", e)
+        return []
+    out = []
+    for b in bloggers:
+        gh_user = b.get("github", "")
+        entry = {"name": b["name"], "site": b.get("site", ""), "note": b.get("note", ""),
+                 "posts": [], "repos": []}
+        if b.get("rss"):
+            slug = gh_user or b["name"]
+            entry["posts"] = cached_feed(b["rss"], f"blogger-{slug}.json",
+                                         BLOGGERS_TTL, limit=6)
+        if gh_user:
+            repos = cached_json(f"https://api.github.com/users/{gh_user}/repos"
+                                f"?sort=pushed&per_page=15",
+                                f"blogger-gh-{gh_user}.json", BLOGGERS_TTL) or []
+            for r in repos:
+                pushed = (r.get("pushed_at") or "")[:10]
+                try:
+                    if (beijing_now().replace(tzinfo=None)
+                            - datetime.strptime(pushed, "%Y-%m-%d")).days <= 30:
+                        entry["repos"].append({"n": r.get("name", ""),
+                                               "s": r.get("stargazers_count", 0),
+                                               "d": pushed,
+                                               "desc": (r.get("description") or "")[:60],
+                                               "u": r.get("html_url") or ""})
+                except ValueError:
+                    pass
+        out.append(entry)
+    return out
+
+
+def render_bloggers_html(bloggers: list) -> str:
+    e = html.escape
+    body = ['<nav class="top"><a href="index.html">归档</a><span class="grow"></span></nav>',
+            '<header class="hero"><p class="kicker">BLOGGERS</p>'
+            '<h1>👤 博主动态</h1></header>',
+            '<div class="lead"><p>关注的 AI 设计类博主：最新文章（RSS）与 GitHub 新动态。'
+            '清单在 <code>~/bin/bloggers.json</code>，可自行增删。</p></div>']
+    for b in bloggers:
+        if not (b.get("posts") or b.get("repos")):
+            continue
+        body.append(f'<h2 class="sec">{e(b["name"])}<span class="n">'
+                    f'{len(b.get("posts") or [])}+{len(b.get("repos") or [])}</span></h2>')
+        if b.get("note"):
+            body.append(f'<p style="margin:.2rem 0 .4rem;font-size:.82rem;color:var(--muted)">{e(b["note"])}</p>')
+        for it in b.get("posts") or []:
+            url, title = it.get("u") or "", e(it.get("t") or "")
+            tt = f'<a class="t" href="{e(url)}">{title}</a>' if url else f'<span class="t">{title}</span>'
+            d = f'<span class="chip">{e(it.get("d") or "")}</span>' if it.get("d") else ""
+            body.append(f'<div class="item"><span class="num">·</span><div class="body">{tt}'
+                        + (f'<div class="meta">{d}</div>' if d else "") + "</div></div>")
+        for r in b.get("repos") or []:
+            body.append(f'<div class="item"><span class="num">⌥</span><div class="body">'
+                        f'<a class="t" href="{e(r.get("u") or "#")}">{e(r.get("n") or "")}</a>'
+                        f'<div class="meta"><span class="chip">★ {r.get("s", 0)}</span>'
+                        f'<span class="chip">推送 {e(r.get("d") or "")}</span></div>'
+                        + (f"<p>{e(r.get('desc') or '')}</p>" if r.get("desc") else "")
+                        + "</div></div>")
+    body.append("<footer>每 6 小时更新 · RSS + GitHub 公开接口</footer>")
+    write_if_changed(ARCHIVE_DIR / "bloggers.html", _page("博主动态", "".join(body)))
+    return True
+
+
+def bloggers_menu_lines(bloggers: list) -> list:
+    rows: list = []
+    for b in bloggers:
+        for it in (b.get("posts") or [])[:3]:
+            title = sb_trunc(sb_clean(f"{b['name']} · {it.get('t', '')}"), 56)
+            url = it.get("u") or ""
+            if url:
+                rows.append(f"--{title} | href={url}")
+        for r in (b.get("repos") or [])[:2]:
+            title = sb_trunc(sb_clean(f"{b['name']} 新仓库 {r.get('n', '')} ★{r.get('s', 0)}"), 56)
+            url = r.get("u") or ""
+            if url:
+                rows.append(f"--{title} | href={url}")
+    if not rows:
+        return []
+    lines = [f"博主动态 · {len(rows)} | size=13"]
+    lines.extend(rows[:10])
+    page = ARCHIVE_DIR / "bloggers.html"
+    if page.exists():
+        lines.append(f"--打开博主动态 | bash=/usr/bin/open param1={page} terminal=false")
+    return lines
+
+
 # ── 菜单快路径：只读缓存渲染，零写盘，至多一次短超时网络 ────────────────────
 # 原则：点击菜单的延迟预算 < 400ms。页面构建是慢路径，交给后台 --build。
 
@@ -799,6 +961,13 @@ def build_all() -> None:
             build_discover_page()            # 先发现后索引，归档页才能带上入口
         except Exception as e2:
             log_error("discover", e2)
+        try:
+            _b = fetch_bloggers()
+            if _b:
+                render_bloggers_html(_b)
+        except Exception as e2:
+            import traceback as _tb
+            log_error("bloggers", _tb.format_exc())
         # 内容有变化 → 让 SwiftBar 立刻重渲染菜单（否则要等下个整点周期）。
         # 仅在 SwiftBar 运行时触发；变更跳写保证不会形成刷新循环。
         if CHANGED and subprocess.run(["pgrep", "-x", "SwiftBar"],
@@ -1571,6 +1740,8 @@ def render_index(periods: list[tuple[str, str, str]]) -> str:
         extra_nav.append('<a href="trends.html">趋势</a>')
     if (ARCHIVE_DIR / "categories.html").exists():
         extra_nav.append('<a href="categories.html">分类</a>')
+    if (ARCHIVE_DIR / "bloggers.html").exists():
+        extra_nav.append('<a href="bloggers.html">博主</a>')
     body = ('<nav class="top"><span>AI HOT · 本地归档</span><span class="grow"></span>'
             + "".join(extra_nav) + '</nav>'
             '<header class="hero"><p class="kicker">ARCHIVE</p>'
@@ -1792,6 +1963,15 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
                              f" | href={API}/agent/{slug}-resets")
             else:
                 lines.append(f"--{name} · 近 7 天无重置 | href={API}/agent/{slug}-resets")
+
+    # 博主动态
+    try:
+        _bl = fetch_bloggers()
+    except Exception:
+        _bl = []
+    bl_lines = bloggers_menu_lines(_bl)
+    if bl_lines:
+        lines += ["---"] + bl_lines
 
     # 入口
     lines += ["---"]
