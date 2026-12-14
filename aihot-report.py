@@ -722,6 +722,57 @@ def _parse_feed(xml_text: str, limit: int = 10) -> list:
     return items
 
 
+def _parse_sitemap(xml_text: str, filter_sub: str = "", limit: int = 6) -> list:
+    """sitemap.xml → 按最近更新排序的页面条目 [{t,u,d}]。"""
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.fromstring(xml_text)
+    except Exception:
+        return []
+    out = []
+    for el in root.iter():
+        if el.tag.rsplit("}", 1)[-1] != "url":
+            continue
+        loc = last = ""
+        for ch in el:
+            ctag = ch.tag.rsplit("}", 1)[-1]
+            if ctag == "loc":
+                loc = (ch.text or "").strip()
+            elif ctag == "lastmod":
+                last = (ch.text or "").strip()[:10]
+        if loc and (not filter_sub or filter_sub in loc):
+            seg = [s for s in loc.rstrip("/").split("/") if s]
+            title = (seg[-1] if seg else loc).replace("-", " ").strip()
+            out.append({"t": title, "u": loc, "d": last})
+    out.sort(key=lambda x: x.get("d", ""), reverse=True)
+    return out[:limit]
+
+
+def cached_sitemap(url: str, cache_name: str, ttl: int, filter_sub: str = "",
+                   limit: int = 6) -> list:
+    cache = CACHE_DIR / cache_name
+    blob = None
+    try:
+        blob = json.loads(cache.read_text())
+    except Exception:
+        blob = None
+    if blob and time.time() - blob.get("fetched_at", 0) < ttl:
+        return blob.get("items") or []
+    r = subprocess.run(
+        ["curl", "-sfL", "--compressed", "-H", f"User-Agent: {UA}",
+         "--connect-timeout", "8", "--max-time", "25", url],
+        capture_output=True, text=True, timeout=30)
+    items = _parse_sitemap(r.stdout, filter_sub, limit) if r.returncode == 0 else []
+    if items:
+        try:
+            atomic_write(cache, json.dumps({"fetched_at": time.time(), "items": items},
+                                           ensure_ascii=False))
+        except Exception as e:
+            log_error(f"sitemap:{cache_name}", e)
+        return items
+    return blob.get("items") or []
+
+
 def cached_feed(url: str, cache_name: str, ttl: int, limit: int = 10) -> list:
     cache = CACHE_DIR / cache_name
     blob = None
@@ -762,6 +813,11 @@ def fetch_bloggers() -> list:
             slug = gh_user or b["name"]
             entry["posts"] = cached_feed(b["rss"], f"blogger-{slug}.json",
                                          BLOGGERS_TTL, limit=6)
+        if b.get("sitemap"):
+            slug2 = gh_user or b["name"]
+            entry["posts"] = entry["posts"] or cached_sitemap(
+                b["sitemap"], f"blogger-sm-{slug2}.json", BLOGGERS_TTL,
+                filter_sub=b.get("path_filter", ""), limit=6)
         if gh_user:
             repos = cached_json(f"https://api.github.com/users/{gh_user}/repos"
                                 f"?sort=pushed&per_page=15",

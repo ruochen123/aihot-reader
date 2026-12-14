@@ -13,6 +13,13 @@
       "site": "https://www.huasheng.ai",
       "github": "alchaincyf",
       "note": "AI 编程橙皮书 · 花叔Design · 女娲/达尔文 Skill"
+    },
+    {
+      "name": "MakerJackie Skills 精选",
+      "sitemap": "https://makerjackie.com/sitemap.xml",
+      "site": "https://makerjackie.com/docs/skills/recommendations",
+      "path_filter": "/skills/",
+      "note": "按角色分类的 skills 精选与教程"
     }
   ]
 }
