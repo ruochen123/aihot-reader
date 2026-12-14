@@ -691,14 +691,17 @@ def read_cache(name: str):
 
 
 def quick_fetch_json(url: str, timeout: int = 4):
-    """菜单路径专用的短超时抓取（构建路径仍用 http_get_json）。"""
+    """菜单路径专用的短超时抓取。成功必须记入哨兵——否则快速路径焐热缓存后，
+    构建路径不再真拉，一次网络故障留下的失败计数将永远无法清零。"""
     try:
         r = subprocess.run(
             ["curl", "-sf", "--compressed", "-H", f"User-Agent: {UA}",
              "--connect-timeout", "3", "--max-time", str(timeout), url],
             capture_output=True, text=True, timeout=timeout + 2)
         if r.returncode == 0 and r.stdout.strip():
-            return json.loads(r.stdout)
+            data = json.loads(r.stdout)
+            sentinel_record(url, "200", data)
+            return data
     except Exception:
         pass
     return None
