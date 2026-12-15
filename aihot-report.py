@@ -372,7 +372,11 @@ def fetch_security(force: bool = False):
         if state:
             state["stale"] = True
         return state
-    state = {"fetched_at": time.time(), "current": results,
+    # 部分失败：失败项目沿用上期数据（星标不变=增量为0），绝不从追踪中蒸发
+    ok_repos = {r["repo"] for r in results}
+    merged = list(results) + [prev[p["repo"]] for p in projects
+                              if p["repo"] not in ok_repos and p["repo"] in prev]
+    state = {"fetched_at": time.time(), "current": merged,
              "prev": list(prev.values()), "errors": errors}
     try:
         atomic_write(SECURITY_STATE, json.dumps(state, ensure_ascii=False, indent=2))
