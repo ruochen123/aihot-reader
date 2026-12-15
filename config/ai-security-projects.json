@@ -102,7 +102,13 @@
       "repo": "N1nEmAn/sapper-v2",
       "url": "https://github.com/N1nEmAn/sapper-v2",
       "description": "自主 AI 渗透军团（Python）：634 队冠军、8 小时无人值守、1B token 胜 4.5B；基于女娲基金会的可进化设计（Create/Language/History），多 Agent 群体智能 + 事实图谱"
+    },
+    {
+      "name": "ARTEX",
+      "repo": "BaaRai/ARTEX",
+      "url": "https://github.com/BaaRai/ARTEX",
+      "description": "自主 AI 渗透测试 Agent（百度 Agent+ 实弹靶场 67.83 分），sapper-v2 README 对比测试中的直接竞品，与 sapper 同赛道可对照观察"
     }
   ],
-  "last_updated": "2026-12-13T13:18:58+08:00"
+  "last_updated": "2026-12-15T14:56:47+08:00"
 }
