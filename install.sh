@@ -29,9 +29,10 @@ sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/aihot-report.py"        > "$PREFIX/ai-
 sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/ai-daily.1h.sh" > "$PLUGIN_DIR/ai-daily.1h.sh"
 sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/open-page.sh"    > "$PREFIX/open-page.sh"
 sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/watchdog.sh"      > "$PREFIX/watchdog.sh"
+sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/swiftbar-restart.sh" > "$PREFIX/swiftbar-restart.sh"
 cp "$SRC_DIR/config/ai-security-projects.json" "$PREFIX/ai-security-projects.json"
 cp "$SRC_DIR/config/bloggers.json" "$PREFIX/bloggers.json"
-chmod +x "$PREFIX/ai-daily-report.py" "$PLUGIN_DIR/ai-daily.1h.sh" "$PREFIX/open-page.sh" "$PREFIX/watchdog.sh"
+chmod +x "$PREFIX/ai-daily-report.py" "$PLUGIN_DIR/ai-daily.1h.sh" "$PREFIX/open-page.sh" "$PREFIX/watchdog.sh" "$PREFIX/swiftbar-restart.sh"
 echo "✓ 已安装到 $PREFIX（插件在 $PLUGIN_DIR）"
 
 # ── launchd 早报通知（08:15/08:45/09:15 + 开机补查）────────────────────────

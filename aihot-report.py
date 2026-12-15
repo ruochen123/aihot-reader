@@ -239,7 +239,7 @@ def sentinel_alert_if_degraded() -> None:
         log_error("sentinel:save", e)
 
 
-def cached_json(url: str, cache_name: str, ttl: int):
+def cached_json(url: str, cache_name: str, ttl: int, online: bool = True):
     """带磁盘缓存的 GET；网络失败时沿用旧缓存（stale 好过空）。"""
     cache = CACHE_DIR / cache_name
     blob = None
@@ -248,8 +248,10 @@ def cached_json(url: str, cache_name: str, ttl: int):
             blob = json.loads(cache.read_text())
         except Exception:
             blob = None
-    if blob and time.time() - blob.get("fetched_at", 0) < ttl:
+    if blob and (not online or time.time() - blob.get("fetched_at", 0) < ttl):
         return blob["data"]
+    if not online:
+        return blob["data"] if blob else None
     data = http_get_json(url)
     if data is not None:
         try:
@@ -294,11 +296,6 @@ def item_url(it: dict) -> str:
     return ""
 
 
-def item_story_url(it: dict) -> str:
-    links = it.get("links") or {}
-    return links.get("story", "") if isinstance(links, dict) else ""
-
-
 # ── 数据源 ───────────────────────────────────────────────────────────────────
 
 def fetch_report(date: str):
@@ -307,16 +304,6 @@ def fetch_report(date: str):
     ttl = TTL["today"] if date == beijing_date() else 10**9
     data = cached_json(f"{API}/dailies/{date}", f"report-{date}.json", ttl)
     return (data or {}).get("report") or None
-
-
-def load_latest_report():
-    """优先今天，回退昨天。返回 (report, date)。"""
-    for offset in (0, -1):
-        date = beijing_date(offset)
-        report = fetch_report(date)
-        if report:
-            return report, date
-    return None
 
 
 def fetch_period(kind: str):
@@ -331,15 +318,6 @@ def period_key(report: dict) -> str:
 
 def fetch_hot():
     return cached_json(f"{API}/hot-topics", "hot-topics.json", TTL["hot"])
-
-
-def fetch_resets() -> dict:
-    out = {}
-    for slug, _ in RESET_PRODUCTS:
-        data = cached_json(f"{API}/{slug}-resets/recent", f"resets-{slug}.json", TTL["resets"])
-        if data:
-            out[slug] = data
-    return out
 
 
 def fetch_security(force: bool = False):
@@ -749,7 +727,7 @@ def _parse_sitemap(xml_text: str, filter_sub: str = "", limit: int = 6) -> list:
 
 
 def cached_sitemap(url: str, cache_name: str, ttl: int, filter_sub: str = "",
-                   limit: int = 6) -> list:
+                   limit: int = 6, online: bool = True):
     """sitemap 增量追踪：对比已知 URL 集合，只报新增页面（构建型站点
     的 lastmod 全是构建日期，按时间排序是假信号）。首跑播种基线。"""
     cache = CACHE_DIR / cache_name
@@ -758,7 +736,9 @@ def cached_sitemap(url: str, cache_name: str, ttl: int, filter_sub: str = "",
         blob = json.loads(cache.read_text()) or {}
     except Exception:
         blob = {}
-    if blob and time.time() - blob.get("fetched_at", 0) < ttl:
+    if blob and (not online or time.time() - blob.get("fetched_at", 0) < ttl):
+        return blob.get("items") or []
+    if not online:
         return blob.get("items") or []
     r = subprocess.run(
         ["curl", "-sfL", "--compressed", "-H", f"User-Agent: {UA}",
@@ -782,14 +762,16 @@ def cached_sitemap(url: str, cache_name: str, ttl: int, filter_sub: str = "",
     return items
 
 
-def cached_feed(url: str, cache_name: str, ttl: int, limit: int = 10) -> list:
+def cached_feed(url: str, cache_name: str, ttl: int, limit: int = 10, online: bool = True):
     cache = CACHE_DIR / cache_name
     blob = None
     try:
         blob = json.loads(cache.read_text())
     except Exception:
         blob = None
-    if blob and time.time() - blob.get("fetched_at", 0) < ttl:
+    if blob and (not online or time.time() - blob.get("fetched_at", 0) < ttl):
+        return blob.get("items") or []
+    if not online:
         return blob.get("items") or []
     r = subprocess.run(
         ["curl", "-sfL", "--compressed", "-H", f"User-Agent: {UA}",
@@ -806,7 +788,7 @@ def cached_feed(url: str, cache_name: str, ttl: int, limit: int = 10) -> list:
     return blob.get("items") or []
 
 
-def fetch_bloggers() -> list:
+def fetch_bloggers(online: bool = True) -> list:
     try:
         with open(BLOGGERS_CONFIG) as f:
             bloggers = json.load(f)["bloggers"]
@@ -821,16 +803,17 @@ def fetch_bloggers() -> list:
         if b.get("rss"):
             slug = gh_user or b["name"]
             entry["posts"] = cached_feed(b["rss"], f"blogger-{slug}.json",
-                                         BLOGGERS_TTL, limit=6)
+                                         BLOGGERS_TTL, limit=6, online=online)
         if b.get("sitemap"):
             slug2 = gh_user or b["name"]
             entry["posts"] = entry["posts"] or cached_sitemap(
                 b["sitemap"], f"blogger-sm-{slug2}.json", BLOGGERS_TTL,
-                filter_sub=b.get("path_filter", ""), limit=6)
+                filter_sub=b.get("path_filter", ""), limit=6, online=online)
         if gh_user:
             repos = cached_json(f"https://api.github.com/users/{gh_user}/repos"
                                 f"?sort=pushed&per_page=15",
-                                f"blogger-gh-{gh_user}.json", BLOGGERS_TTL) or []
+                                f"blogger-gh-{gh_user}.json", BLOGGERS_TTL,
+                                online=online) or []
             for r in repos:
                 pushed = (r.get("pushed_at") or "")[:10]
                 try:
@@ -2029,9 +2012,9 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
             else:
                 lines.append(f"--{name} · 近 7 天无重置 | href={API}/agent/{slug}-resets")
 
-    # 博主动态
+    # 博主动态（快路径铁律：只读缓存，网络留给后台构建）
     try:
-        _bl = fetch_bloggers()
+        _bl = fetch_bloggers(online=False)
     except Exception:
         _bl = []
     bl_lines = bloggers_menu_lines(_bl)
@@ -2061,9 +2044,8 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
     lines.append("立即刷新 | refresh=true terminal=false")
     # SwiftBar 2.1.1 增量菜单更新在内容频繁变化时会周期性损坏渲染（大面积灰行），
     # 全量重建（重启 app）可愈——给用户一个一键自愈入口
-    lines.append("菜单异常？重启 SwiftBar | bash=/bin/zsh param1=-c "
-                 "param2=\"killall SwiftBar || true; sleep 2; open -a SwiftBar\" "
-                 "terminal=false")
+    lines.append(f"菜单异常？重启 SwiftBar | bash={Path.home() / 'bin' / 'swiftbar-restart.sh'} "
+                 f"terminal=false")
     return "\n".join(lines)
 
 

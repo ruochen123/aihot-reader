@@ -20,6 +20,7 @@ sed "s|$PY|__PYTHON__|g"                "$BIN/ai-daily-report.py"               
 sed -e "s|$PY|__PYTHON__|g"            "$BIN/swiftbar/ai-daily.1h.sh"         > swiftbar/ai-daily.30m.sh
 sed -e "s|$PY|__PYTHON__|g"            "$BIN/open-page.sh"                     > swiftbar/open-page.sh
 sed -e "s|$PY|__PYTHON__|g"            "$BIN/watchdog.sh"                      > swiftbar/watchdog.sh
+sed -e "s|$PY|__PYTHON__|g"            "$BIN/swiftbar-restart.sh"              > swiftbar/swiftbar-restart.sh
 cp                                        "$BIN/ai-security-projects.json"       config/ai-security-projects.json
 sed -e "s|$HOME|__HOME__|g" \
     -e "s|$PY|__PYTHON__|g"            "$HOME/Library/LaunchAgents/com.ai.daily-notify.plist" > launchd/com.ai.daily-notify.plist
