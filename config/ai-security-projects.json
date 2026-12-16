@@ -120,7 +120,31 @@
       "repo": "CyberStrikeus/CyberStrike",
       "url": "https://github.com/CyberStrikeus/CyberStrike",
       "description": "AI 驱动进攻性安全代理，内置 7300+ 安全技能，映射 MITRE ATT&CK / CIS / OWASP / NIST，官网 cyberstrike.io"
+    },
+    {
+      "name": "Gatyusha 喀秋莎",
+      "repo": "moyunseclab/Gatyusha",
+      "url": "https://github.com/moyunseclab/Gatyusha",
+      "description": "墨云科技开源探索型渗透智能体（piharness 生态）。Vista_AX 九工具横评规则内得分第①（5120，30/34 漏洞命中'覆盖之王'），代价是 10.9h + 2.78 亿 token"
+    },
+    {
+      "name": "LuaN1aoAgent 鸾鸟",
+      "repo": "SanMuzZzZz/LuaN1aoAgent",
+      "url": "https://github.com/SanMuzZzZz/LuaN1aoAgent",
+      "description": "腾讯安全 LLM CTF 获奖方案演化的自主渗透智能体，XBOW 基准 90.4%，动态 DAG 任务规划。横评'可审计性天花板'"
+    },
+    {
+      "name": "WindFtsy",
+      "repo": "HeaSec/Pentest-WindFtsy",
+      "url": "https://github.com/HeaSec/Pentest-WindFtsy",
+      "description": "HEASEC 出品的 WEB 黑盒测试 Skill（Claude Code/zcode 底座）。横评规则内 4840 排名②③，'测绘→挖掘→收敛'数据驱动流程，2.82 亿 token 全场最贵"
+    },
+    {
+      "name": "dsh-pentest-tianji",
+      "repo": "HeaSec/dsh-pentest-tianji",
+      "url": "https://github.com/HeaSec/dsh-pentest-tianji",
+      "description": "WindFtsy 基于 dsh（DeepSeek Agent 底座）改造的渗透插件（预览版）。横评规则内 4330 排名④，1.50 亿 token 平衡型，发现 /api/reset 未鉴权后主动留档不挖"
     }
   ],
-  "last_updated": "2026-12-16T23:46:58+08:00"
+  "last_updated": "2026-12-16T23:51:55+08:00"
 }
