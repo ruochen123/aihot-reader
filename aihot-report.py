@@ -169,6 +169,9 @@ def sentinel_record(url: str, status: str, data) -> None:
     fam = health.get(family) or {"failures": 0}
 
     ok, reason = (True, "") if data is not None else (False, f"HTTP {status}")
+    # 日报 08:00 发布——此前查询当天必然 404，属预期节奏而非故障，不计失败
+    neutral = (not ok and family == "日报" and status == "404"
+               and f"/dailies/{beijing_date()}" in url)
     if data is not None:
         vok, vreason = _validate(family, data)
         if not vok:
@@ -184,6 +187,8 @@ def sentinel_record(url: str, status: str, data) -> None:
             seen = data["schemaVersion"]
         fam.update({"failures": 0, "last_ok": time.time(), "last_status": status,
                     "schema_seen": seen})
+    elif neutral:
+        fam["last_status"] = "404(今日尚未发布)"
     else:
         fam["failures"] = fam.get("failures", 0) + 1
         fam["last_fail"] = time.time()

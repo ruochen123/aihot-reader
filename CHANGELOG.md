@@ -2,6 +2,9 @@
 
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
+## 2026-12-17
+- fix: 哨兵误报修复——日报 08:00 发布，此前查询当天必 404 属预期节奏；sentinel 对当天日期的 404 不计失败（ neutral 处理），消除每晚的假'接口异常：日报'报警
+
 ## 2026-12-16
 - feat: 观察名单 +4（SecSkills Agent 区块 + Vista_AX 横评新贵，16 项目）；新增每日 00:08 安全数据补拉任务（避开配额高峰）并入库
 - feat: 观察名单 +4（横评新贵）——Gatyusha 喀秋莎(规则内①)/LuaN1aoAgent 鸾鸟/WindFtsy(②③)/dsh-pentest-tianji(④)，均出自 Vista_AX 九工具 GLM-5.3 统一横评；Lyan 因 172 天未维护落选
