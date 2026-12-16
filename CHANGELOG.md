@@ -3,6 +3,7 @@
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
 ## 2026-12-16
+- feat: 观察名单 +4（SecSkills Agent 区块 + Vista_AX 横评新贵，16 项目）；新增每日 00:08 安全数据补拉任务（避开配额高峰）并入库
 - feat: 观察名单 +4（横评新贵）——Gatyusha 喀秋莎(规则内①)/LuaN1aoAgent 鸾鸟/WindFtsy(②③)/dsh-pentest-tianji(④)，均出自 Vista_AX 九工具 GLM-5.3 统一横评；Lyan 因 172 天未维护落选
 - feat: 安全追踪迭代——移除已归档 CAI，新增 SecSkills Agent 区块精选 5 个（Strix 80.7k/Shannon 54.6k/PentAGI 36.3k/OWASP Nettacker/CyberStrike），全部 90 天内活跃
 

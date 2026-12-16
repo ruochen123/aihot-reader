@@ -30,13 +30,14 @@ sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/ai-daily.1h.sh" > "$PLUGIN_DI
 sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/open-page.sh"    > "$PREFIX/open-page.sh"
 sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/watchdog.sh"      > "$PREFIX/watchdog.sh"
 sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/swiftbar-restart.sh" > "$PREFIX/swiftbar-restart.sh"
+sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/security-backfill.sh" > "$PREFIX/security-backfill.sh"
 cp "$SRC_DIR/config/ai-security-projects.json" "$PREFIX/ai-security-projects.json"
 cp "$SRC_DIR/config/bloggers.json" "$PREFIX/bloggers.json"
 chmod +x "$PREFIX/ai-daily-report.py" "$PLUGIN_DIR/ai-daily.1h.sh" "$PREFIX/open-page.sh" "$PREFIX/watchdog.sh" "$PREFIX/swiftbar-restart.sh"
 echo "✓ 已安装到 $PREFIX（插件在 $PLUGIN_DIR）"
 
 # ── launchd 早报通知（08:15/08:45/09:15 + 开机补查）────────────────────────
-for name in daily-notify swiftbar-refresh swiftbar-watchdog; do
+for name in daily-notify swiftbar-refresh swiftbar-watchdog security-refresh; do
     PLIST_SRC="$SRC_DIR/launchd/com.ai.$name.plist"
     PLIST_DST="$HOME/Library/LaunchAgents/com.ai.$name.plist"
     sed -e "s|__HOME__|$HOME|g" -e "s|__PYTHON__|$PYTHON|g" "$PLIST_SRC" > "$PLIST_DST"
