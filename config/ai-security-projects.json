@@ -1,24 +1,6 @@
 {
   "projects": [
     {
-      "name": "CAI (Cybersecurity AI)",
-      "repo": "aliasrobotics/cai",
-      "url": "https://github.com/aliasrobotics/cai",
-      "description": "AI 安全框架，支持 300+ AI 模型，内置侦察/漏洞利用/提权工具，HackTheBox CTF 实战验证",
-      "stars": 8508,
-      "language": "Python",
-      "license": "Research (商用需授权)",
-      "deploy": "pip install cai-framework; echo 'OPENAI_API_KEY=sk-xxx' > .env; cai",
-      "usage": "CLI 交互式 AI 安全助手，支持自建 Agent 进行渗透测试、CTF 解题、漏洞分析。也可通过 Python SDK 编程调用。",
-      "tags": [
-        "framework",
-        "pentesting",
-        "ctf",
-        "agent"
-      ],
-      "last_release": null
-    },
-    {
       "name": "Superagent",
       "repo": "superagent-ai/superagent",
       "url": "https://github.com/superagent-ai/superagent",
@@ -108,7 +90,37 @@
       "repo": "BaaRai/ARTEX",
       "url": "https://github.com/BaaRai/ARTEX",
       "description": "自主 AI 渗透测试 Agent（百度 Agent+ 实弹靶场 67.83 分），sapper-v2 README 对比测试中的直接竞品，与 sapper 同赛道可对照观察"
+    },
+    {
+      "name": "Strix",
+      "repo": "usestrix/strix",
+      "url": "https://github.com/usestrix/strix",
+      "description": "开源 AI 黑客：自主发现并修复应用漏洞，星标一个多月 41k→60k 反超 shannon 登顶 Agent 赛道"
+    },
+    {
+      "name": "Shannon",
+      "repo": "KeygraphHQ/shannon",
+      "url": "https://github.com/KeygraphHQ/shannon",
+      "description": "面向 Web 应用与 API 的自主白盒 AI 渗透测试工具"
+    },
+    {
+      "name": "PentAGI",
+      "repo": "vxcontrol/pentagi",
+      "url": "https://github.com/vxcontrol/pentagi",
+      "description": "全自主 AI Agent 渗透测试系统，Docker 隔离执行复杂渗透任务"
+    },
+    {
+      "name": "Nettacker",
+      "repo": "OWASP/Nettacker",
+      "url": "https://github.com/OWASP/Nettacker",
+      "description": "OWASP 官方自动化渗透测试与信息收集框架，钉子户级基础设施"
+    },
+    {
+      "name": "CyberStrike",
+      "repo": "CyberStrikeus/CyberStrike",
+      "url": "https://github.com/CyberStrikeus/CyberStrike",
+      "description": "AI 驱动进攻性安全代理，内置 7300+ 安全技能，映射 MITRE ATT&CK / CIS / OWASP / NIST，官网 cyberstrike.io"
     }
   ],
-  "last_updated": "2026-12-15T14:56:47+08:00"
+  "last_updated": "2026-12-16T23:46:58+08:00"
 }

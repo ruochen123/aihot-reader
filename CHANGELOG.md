@@ -2,6 +2,9 @@
 
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
+## 2026-12-16
+- feat: 安全追踪迭代——移除已归档 CAI，新增 SecSkills Agent 区块精选 5 个（Strix 80.7k/Shannon 54.6k/PentAGI 36.3k/OWASP Nettacker/CyberStrike），全部 90 天内活跃
+
 ## 2026-12-15
 - feat: 观察名单 +ARTEX（BaaRai/ARTEX，自主 AI 渗透 Agent）
 - fix: 安全追踪部分失败不再丢项目——失败的仓库沿用上期数据（增量为0不误报），仅计入 errors 提示；端到端验证注入必挂仓库其余项目无损
