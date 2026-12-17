@@ -37,7 +37,7 @@ cp "$SRC_DIR/VERSION" "$PREFIX/VERSION"
 sed -e "s|__SRC__|$SRC_DIR|g" "$SRC_DIR/swiftbar/swiftbar-upgrade.sh" > "$PREFIX/swiftbar-upgrade.sh"
 chmod +x "$PREFIX/ai-daily-report.py" "$PLUGIN_DIR/ai-daily.1h.sh" "$PREFIX/open-page.sh" "$PREFIX/watchdog.sh" "$PREFIX/swiftbar-restart.sh"
 chmod +x "$PREFIX/swiftbar-upgrade.sh"
-echo "✓ 已安装到 $PREFIX（插件在 $PLUGIN_DIR）"
+echo "✓ 已安装到 $PREFIX （插件在 $PLUGIN_DIR ）"
 
 # ── launchd 早报通知（08:15/08:45/09:15 + 开机补查）────────────────────────
 for name in daily-notify swiftbar-refresh swiftbar-watchdog security-refresh; do
