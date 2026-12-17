@@ -4,7 +4,7 @@
 # 菜单「🆕 升级」行与用户手动执行共用。日志: ~/.cache/ai-daily/upgrade.log
 #
 set -e
-SRC="${AIREADER_SRC:-$HOME/dev/aihot-reader}"
+SRC="${AIREADER_SRC:-__SRC__}"
 REPO_URL="https://github.com/ruochen123/aihot-reader.git"
 LOG="$HOME/.cache/ai-daily/upgrade.log"
 mkdir -p "$(dirname "$LOG")"
