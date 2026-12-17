@@ -21,6 +21,7 @@ sed -e "s|$PY|__PYTHON__|g"            "$BIN/swiftbar/ai-daily.1h.sh"         > 
 sed -e "s|$PY|__PYTHON__|g"            "$BIN/open-page.sh"                     > swiftbar/open-page.sh
 sed -e "s|$PY|__PYTHON__|g"            "$BIN/watchdog.sh"                      > swiftbar/watchdog.sh
 sed -e "s|$PY|__PYTHON__|g"            "$BIN/swiftbar-restart.sh"              > swiftbar/swiftbar-restart.sh
+sed -e "s|$PY|__PYTHON__|g"            "$BIN/swiftbar-upgrade.sh"              > swiftbar/swiftbar-upgrade.sh
 sed -e "s|$PY|__PYTHON__|g"            "$BIN/security-backfill.sh"             > swiftbar/security-backfill.sh
 cp                                        "$BIN/ai-security-projects.json"       config/ai-security-projects.json
 sed -e "s|$HOME|__HOME__|g" \
