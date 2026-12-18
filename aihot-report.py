@@ -153,18 +153,14 @@ def check_update() -> dict | None:
         return {"remote": st.get("remote"), "local": st.get("local")} \
             if st.get("available") else None
     local = read_local_version()
-    r = subprocess.run(
-        ["curl", "-sf", "--compressed", "--max-time", "15",
-         "-H", "User-Agent: Mozilla/5.0",
-         f"https://api.github.com/repos/{UPDATE_REPO}/contents/VERSION"],
-        capture_output=True, text=True, timeout=25)
     remote = ""
-    if r.returncode == 0:
-        try:
-            import base64
-            remote = base64.b64decode(json.loads(r.stdout)["content"]).decode().strip()
-        except Exception:
-            remote = ""
+    try:
+        import base64
+        d = http_get_json(f"https://api.github.com/repos/{UPDATE_REPO}/contents/VERSION")
+        if d:
+            remote = base64.b64decode(d["content"]).decode().strip()
+    except Exception:
+        remote = ""
     if not remote:
         st["checked_at"] = time.time()
         try:
@@ -418,8 +414,6 @@ def fetch_security(force: bool = False):
 
     def fetch_one(p):
         repo = p["repo"]
-        base = ["curl", "-sf", "--compressed", "-H", f"User-Agent: {UA}",
-                "--connect-timeout", "10", "--max-time", "15"]
         d = http_get_json(f"https://api.github.com/repos/{repo}")
         if not d or "stargazers_count" not in d:
             raise RuntimeError(repo)
@@ -538,11 +532,7 @@ def _fetch_article_repos(articles: list, state: dict, cap: int = 8):
 
     def grab(a):
         try:
-            r = subprocess.run(
-                ["curl", "-sfL", "--compressed", "-H", f"User-Agent: {UA}",
-                 "--connect-timeout", "6", "--max-time", "12", a["u"]],
-                capture_output=True, text=True, timeout=15)
-            return a, (r.stdout if r.returncode == 0 else "")
+            return a, (_curl_text(a["u"], max_time=12) or "")
         except Exception:
             return a, ""
 
@@ -734,6 +724,15 @@ def build_discover_page():
 
 # ── 博主动态：RSS 文章 + GitHub 新仓库（配置驱动，零 token）────────────────
 
+def _curl_text(url: str, max_time: int = 20) -> str | None:
+    """抓原始文本（RSS/sitemap/文章正文）；失败返回 None。"""
+    r = subprocess.run(
+        ["curl", "-sfL", "--compressed", "-H", f"User-Agent: {UA}",
+         "--connect-timeout", "8", "--max-time", str(max_time), url],
+        capture_output=True, text=True, timeout=max_time + 10)
+    return r.stdout if r.returncode == 0 else None
+
+
 def _parse_feed(xml_text: str, limit: int = 10) -> list:
     """极简 RSS2.0/Atom 解析，返回 [{t,u,d}]。"""
     import xml.etree.ElementTree as ET
@@ -815,11 +814,8 @@ def cached_sitemap(url: str, cache_name: str, ttl: int, filter_sub: str = "",
         return blob.get("items") or []
     if not online:
         return blob.get("items") or []
-    r = subprocess.run(
-        ["curl", "-sfL", "--compressed", "-H", f"User-Agent: {UA}",
-         "--connect-timeout", "8", "--max-time", "25", url],
-        capture_output=True, text=True, timeout=30)
-    current = _parse_sitemap(r.stdout, filter_sub, limit=500) if r.returncode == 0 else []
+    current = _parse_sitemap(_curl_text(url, max_time=25) or "",
+                             filter_sub, limit=500)
     known = set(blob.get("known") or [])
     if not current:
         return blob.get("items") or []
@@ -848,11 +844,7 @@ def cached_feed(url: str, cache_name: str, ttl: int, limit: int = 10, online: bo
         return blob.get("items") or []
     if not online:
         return blob.get("items") or []
-    r = subprocess.run(
-        ["curl", "-sfL", "--compressed", "-H", f"User-Agent: {UA}",
-         "--connect-timeout", "8", "--max-time", "20", url],
-        capture_output=True, text=True, timeout=30)
-    items = _parse_feed(r.stdout, limit) if r.returncode == 0 else []
+    items = _parse_feed(_curl_text(url) or "", limit)
     if items:
         try:
             atomic_write(cache, json.dumps({"fetched_at": time.time(), "items": items},
