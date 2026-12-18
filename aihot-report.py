@@ -163,7 +163,8 @@ def check_update() -> dict | None:
     except Exception:
         remote = ""
     if not remote:
-        st["checked_at"] = time.time()
+        # 远端获取失败（限流/网络）→ 1 小时后重试，而非等满 12h 节流
+        st["checked_at"] = time.time() - 39600
         try:
             atomic_write(UPDATE_STATE, json.dumps(st, ensure_ascii=False))
         except Exception:

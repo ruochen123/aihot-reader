@@ -3,6 +3,7 @@
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
 ## 2026-12-18
+- sync: update from running system
 - release: v1.1.0
 - sync: update from running system
 - sync: update from running system
