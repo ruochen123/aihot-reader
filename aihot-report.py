@@ -449,6 +449,19 @@ def fetch_security(force: bool = False):
                               if p["repo"] not in ok_repos and p["repo"] in prev]
     state = {"fetched_at": time.time(), "current": merged,
              "prev": list(prev.values()), "errors": errors}
+    # 按日期累积星标历史（同日覆盖，保留 120 天）——趋势页 30 天图的数据源
+    try:
+        hist_path = CACHE_DIR / "security-history.json"
+        hist = {}
+        if hist_path.exists():
+            hist = json.loads(hist_path.read_text())
+        today = beijing_date()
+        hist[today] = {r["repo"]: r["stars"] for r in merged}
+        cutoff = (datetime.strptime(today, "%Y-%m-%d") - timedelta(days=120)).strftime("%Y-%m-%d")
+        hist = {d: s for d, s in hist.items() if d >= cutoff}
+        atomic_write(hist_path, json.dumps(hist, ensure_ascii=False))
+    except Exception as e:
+        log_error("security:history", e)
     try:
         atomic_write(SECURITY_STATE, json.dumps(state, ensure_ascii=False, indent=2))
     except Exception as e:
@@ -1356,6 +1369,39 @@ def build_trends_page(items) -> bool:
             weeks[(d // 7)] = weeks.get(d // 7, 0) + 1
     wk_rows = [(f"{7 * w} 天内", n) for w, n in sorted(weeks.items())]
     wmax = max((n for _, n in wk_rows), default=1)
+    # 安全项目排行：本期（3 天）星标增量 + 总星标
+    sec_rank_html = ""
+    try:
+        st = json.loads(SECURITY_STATE.read_text())
+        projects = {}
+        try:
+            with open(SECURITY_CONFIG) as f:
+                projects = {p["repo"]: p for p in json.load(f)["projects"]}
+        except Exception:
+            pass
+        prev_s = {s["repo"]: s["stars"] for s in st.get("prev", [])}
+        rank = []
+        for c in st.get("current") or []:
+            diff = c["stars"] - prev_s.get(c["repo"], c["stars"])
+            days = (beijing_now().replace(tzinfo=None)
+                    - datetime.strptime(c["pushed"], "%Y-%m-%d")).days
+            dot = "●" if days <= 3 else ("◐" if days <= 14 else "○")
+            rank.append((diff, c["stars"], dot, c["repo"], c["pushed"]))
+        rank.sort(key=lambda x: (-x[0], -x[1]))
+        if rank:
+            e = html.escape
+            rows = "".join(
+                f'<li><a class="r-t" href="https://github.com/{e(repo)}">{dot} '
+                f'{e(projects.get(repo, {}).get("name") or repo.split("/")[0])}</a>'
+                f'<div class="r-m">★ {stars}'
+                + (f' <b style="color:var(--accent)">+{diff}</b>' if diff > 0 else "")
+                + f' · 推送 {pushed}</div></li>'
+                for diff, stars, dot, repo, pushed in rank)
+            sec_rank_html = ('<ul id="results" style="margin-top:.4rem">' + rows + "</ul>"
+                             + '<p class="search-meta">按本期（3 天）星标增量排序 · 总星标降序兜底</p>')
+    except Exception as e:
+        log_error("trends:security-rank", e)
+
     if not company_rows and not cat_rows:
         return False
 
@@ -1382,6 +1428,7 @@ def build_trends_page(items) -> bool:
             + ('<h2 class="sec">公司热度 · 30 天</h2>' + bars(company_rows, cmax) if company_rows else "")
             + ('<h2 class="sec">分类分布 · 30 天</h2>' + bars(cat_rows, max(n for _, n in cat_rows)) if cat_rows else "")
             + ('<h2 class="sec">周收录量 · 12 周</h2>' + bars(wk_rows, wmax) if wk_rows else "")
+            + ('<h2 class="sec">🔐 安全项目 · 增量排行</h2>' + sec_rank_html if sec_rank_html else "")
             + '<footer>镜像由 /selected snapshot+changes 维护，每日增量同步</footer>')
     write_if_changed(ARCHIVE_DIR / "trends.html", _page("趋势洞察", body))
     return True
