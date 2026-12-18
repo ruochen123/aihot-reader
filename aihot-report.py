@@ -50,6 +50,8 @@ RESET_PRODUCTS = [("codex", "Codex"), ("claude", "Claude"),
 
 # 博主动态（RSS + GitHub 新仓库，配置见 ~/bin/bloggers.json，可自行增删博主）
 BLOGGERS_CONFIG = Path.home() / "bin" / "bloggers.json"
+# 我的关注（关键词过滤，纯本地计算；配置见 ~/bin/focus.json）
+FOCUS_CONFIG = Path.home() / "bin" / "focus.json"
 BLOGGERS_TTL = 6 * 3600
 
 
@@ -122,6 +124,70 @@ def http_get_json(url: str):
 # 报警双通道：系统通知（每族 24h 去重）+ 菜单状态行 ⚠（被动可见）。
 
 API_HEALTH = CACHE_DIR / "api-health.json"
+UPDATE_REPO = "ruochen123/aihot-reader"
+UPDATE_STATE = CACHE_DIR / "update-state.json"
+
+
+def read_local_version() -> str:
+    try:
+        return (Path.home() / "bin" / "VERSION").read_text().strip()
+    except Exception:
+        return "0.0.0"
+
+
+def _vtuple(v: str):
+    try:
+        return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+    except Exception:
+        return (0, 0, 0)
+
+
+def check_update() -> dict | None:
+    """每 12h 对比一次远端仓库 VERSION（api.github.com 通道，配额无忧）。"""
+    st = {}
+    try:
+        st = json.loads(UPDATE_STATE.read_text())
+    except Exception:
+        st = {}
+    if time.time() - st.get("checked_at", 0) < 43200:
+        return {"remote": st.get("remote"), "local": st.get("local")} \
+            if st.get("available") else None
+    local = read_local_version()
+    r = subprocess.run(
+        ["curl", "-sf", "--compressed", "--max-time", "15",
+         "-H", "User-Agent: Mozilla/5.0",
+         f"https://api.github.com/repos/{UPDATE_REPO}/contents/VERSION"],
+        capture_output=True, text=True, timeout=25)
+    remote = ""
+    if r.returncode == 0:
+        try:
+            import base64
+            remote = base64.b64decode(json.loads(r.stdout)["content"]).decode().strip()
+        except Exception:
+            remote = ""
+    if not remote:
+        st["checked_at"] = time.time()
+        try:
+            atomic_write(UPDATE_STATE, json.dumps(st, ensure_ascii=False))
+        except Exception:
+            pass
+        return None
+    st = {"checked_at": time.time(), "remote": remote, "local": local,
+          "available": _vtuple(remote) > _vtuple(local),
+          "notified_version": st.get("notified_version", "")}
+    if st["available"] and st["remote"] != st.get("notified_version"):
+        st["notified_version"] = st["remote"]
+        try:
+            subprocess.run(["osascript", "-e",
+                            f'display notification "菜单栏「热点」→ 点「升级 v{st["remote"]}" 一键完成" '
+                            f'with title "AI 热点 · 新版本 v{st["remote"]}"'], timeout=15)
+        except Exception as e:
+            log_error("update:notify", e)
+    try:
+        atomic_write(UPDATE_STATE, json.dumps(st, ensure_ascii=False))
+    except Exception as e:
+        log_error("update:save", e)
+    return {"remote": st["remote"], "local": local} if st["available"] else None
 ALERT_REAFTER = 86400
 
 
@@ -1398,7 +1464,7 @@ h2.sec .n { font-weight:400; letter-spacing:0; }
 .item.read .t { color:var(--muted); font-weight:400; }
 .item.read .num { opacity:.4; }
 body.hide-read .item.read { display:none; }
-button.star, #unreadOnly { font:inherit; font-size:.72rem; line-height:1;
+button.star, #unreadOnly, #backup, #restore { font:inherit; font-size:.72rem; line-height:1;
   padding:.32em .75em; border-radius:99px; border:1px solid var(--line);
   background:var(--chip); color:var(--muted); cursor:pointer; }
 button.star { margin-top:.5rem; }
@@ -1452,6 +1518,34 @@ var set=function(k,s){localStorage.setItem(k,JSON.stringify(Array.from(s)))};
 var read=get(KR),star=get(KS);
 var nav=document.querySelector('nav.top');
 var items=Array.prototype.slice.call(document.querySelectorAll('.item[data-id]'));
+try {
+  var bk=document.createElement('button'); bk.id='backup'; bk.textContent='备份状态';
+  bk.onclick=function(){
+    var data={read:localStorage.getItem('aihot_read')||'[]',star:localStorage.getItem('aihot_star')||'[]',exported:new Date().toISOString()};
+    var blob=new Blob([JSON.stringify(data,null,1)],{type:'application/json'});
+    var a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+    a.download='aihot-readstate-'+new Date().toISOString().slice(0,10)+'.json';
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  var imp=document.createElement('input'); imp.type='file'; imp.accept='.json'; imp.style.display='none';
+  imp.onchange=function(){
+    var f=imp.files[0]; if(!f) return;
+    var rd=new FileReader();
+    rd.onload=function(){
+      try{
+        var d=JSON.parse(rd.result);
+        if(d.read) localStorage.setItem('aihot_read',d.read);
+        if(d.star) localStorage.setItem('aihot_star',d.star);
+        location.reload();
+      }catch(e){alert('文件无效');}
+    };
+    rd.readAsText(f);
+  };
+  var rs=document.createElement('button'); rs.id='restore'; rs.textContent='恢复状态';
+  rs.onclick=function(){ imp.click(); };
+  if(nav){ nav.appendChild(bk); nav.appendChild(rs); nav.appendChild(imp); }
+}catch(e){}
+
 if(nav&&items.length){
   var b=document.createElement('button');b.id='unreadOnly';b.textContent='仅看未读';
   if(localStorage.getItem(KF)==='1'){document.body.classList.add('hide-read');b.classList.add('on');}
@@ -1799,11 +1893,55 @@ def render_index(periods: list[tuple[str, str, str]]) -> str:
         extra_nav.append('<a href="categories.html">分类</a>')
     if (ARCHIVE_DIR / "bloggers.html").exists():
         extra_nav.append('<a href="bloggers.html">博主</a>')
+    # 「我的关注」：关键词命中（30 天窗口，含从未进日报的镜像条目），构建时本地计算
+    focus_html = ""
+    try:
+        with open(FOCUS_CONFIG) as f:
+            focus_cfg = json.load(f)
+        kws = [k.lower() for k in focus_cfg.get("keywords") or []]
+        window = int(focus_cfg.get("days", 30))
+        if kws:
+            cutoff = beijing_date(-(window - 1))
+            pool: list = list(recent) + list(periods_idx)
+            for ents in shards.values():
+                pool.extend(ents)
+            uniq: dict = {}
+            for x in pool:
+                uniq.setdefault(x.get("i") or x.get("u") or (x.get("p") + x.get("t")), x)
+            hit_rows = [x for x in uniq.values()
+                        if x.get("d", "") >= cutoff
+                        and any(k in (x.get("t", "") + " " + x.get("s", "")).lower() for k in kws)]
+            hit_rows.sort(key=lambda x: x.get("d"), reverse=True)
+            hits = hit_rows[:20]
+            kw_count = {}
+            for x in hit_rows:
+                low = (x.get("t", "") + " " + x.get("s", "")).lower()
+                for k in kws:
+                    if k in low:
+                        kw_count[k] = kw_count.get(k, 0) + 1
+            if hits or kw_count:
+                chips = "".join(f'<span class="chip">{e(k)} {n}</span>'
+                                for k, n in sorted(kw_count.items(), key=lambda x: -x[1]))
+                rows = "".join(
+                    f'<li><a class="r-t" href="{e(x.get("u") or x.get("p"))}">{e(x["t"])}</a>'
+                    + (f' · <a class="r-m" href="{e(x.get("u"))}">原文</a>' if x.get("u") else "")
+                    + f'<div class="r-m">{x.get("d")}</div>'
+                    + (f'<div class="r-m">{e(x.get("s"))}</div>' if x.get("s") else "")
+                    + "</li>" for x in hits)
+                focus_html = ('<h2 class="sec">🎯 我的关注<span class="n">'
+                              f'{len(hits)}</span></h2>'
+                              + (f'<div class="meta" style="margin:.4rem 0">{chips}</div>'
+                                 if chips else "")
+                              + f'<ul id="focus" style="margin-top:.4rem">{rows}</ul>')
+    except Exception as e:
+        log_error("focus", e)
+
     body = ('<nav class="top"><span>AI HOT · 本地归档</span><span class="grow"></span>'
             + "".join(extra_nav) + '</nav>'
             '<header class="hero"><p class="kicker">ARCHIVE</p>'
             '<h1>AI 热点日报 · 归档</h1></header>'
             + (f'<div class="period-cards">{cards}</div>' if cards else "")
+            + focus_html
             + '<input id="search" class="glass" type="search" placeholder="搜索标题 / 摘要…（本地索引，按 / 聚焦，历史分片自动按需加载）" autocomplete="off">'
             + '<p class="search-meta" id="search-meta"></p><ul id="results"></ul>'
             + '<h2 class="sec" id="later-title" hidden>⭐ 稍后读</h2><ul id="later" class="days"></ul>'
@@ -1899,7 +2037,8 @@ def sb_trunc(s: str, n: int) -> str:
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
-def render_menu(report, date, html_path, error, security, hot, resets) -> str:
+def render_menu(report, date, html_path, error, security, hot, resets,
+                    update=None) -> str:
     if report is None:
         lines = ["📰! | color=#FF3B30", "---",
                  "AI 日报暂时拉不到 | size=13",
@@ -2049,6 +2188,9 @@ def render_menu(report, date, html_path, error, security, hot, resets) -> str:
         p = ARCHIVE_DIR / fname
         if p.exists():
             lines.append(f"{label} | bash=/usr/bin/open param1={p} terminal=false")
+    if update and update.get("remote"):
+        lines.append(f"🆕 升级 aihot-reader v{update['remote']} | bash=/bin/bash "
+                     f"param1={Path.home() / 'bin' / 'swiftbar-upgrade.sh'} terminal=false")
     lines.append("---")
     lines.append("立即刷新 | refresh=true terminal=false")
     # SwiftBar 2.1.1 增量菜单更新在内容频繁变化时会周期性损坏渲染（大面积灰行），
@@ -2158,7 +2300,8 @@ def main() -> None:
             html_path = ARCHIVE_DIR / f"{date}.html"
             spawn_build()
             error = None if report else "aihot.news 不可达或当日报告未发布"
-            print(render_menu(report, date, html_path, error, security, hot, resets))
+            print(render_menu(report, date, html_path, error, security, hot, resets,
+                              check_update()))
         except Exception as e:  # 菜单兜底：任何异常都不能让菜单栏空白
             log_error("menu", e)
             print("📰\n---\n菜单生成异常（详见 errors.log） | color=#FF3B30\n---\n立即刷新 | refresh=true terminal=false")
