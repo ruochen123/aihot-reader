@@ -3,6 +3,7 @@
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
 ## 2026-12-18
+- fix: 升级脚本 URL 显式 :443（免疫全局 insteadOf 的 SSH 重写）+ 升级后清更新检查节流（升级行即时消失）
 - sync: update from running system
 - release: v1.1.0
 - sync: update from running system
