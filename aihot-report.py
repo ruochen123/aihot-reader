@@ -261,8 +261,8 @@ def sentinel_record(url: str, status: str, data) -> None:
         m = _re.search(r"→(\S+)$", reason)
         if "schemaVersion" in reason:
             fam["schema_changed"] = reason
-            if m:
-                fam["schema_seen"] = m.group(1)
+            if m and m.group(1).isdigit():
+                fam["schema_seen"] = int(m.group(1))
     health[family] = fam
     try:
         atomic_write(API_HEALTH, json.dumps(health, ensure_ascii=False, indent=1))
