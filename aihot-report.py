@@ -250,6 +250,8 @@ def sentinel_record(url: str, status: str, data) -> None:
             seen = data["schemaVersion"]
         fam.update({"failures": 0, "last_ok": time.time(), "last_status": status,
                     "schema_seen": seen})
+        if fam.get("schema_changed"):
+            fam["schema_changed"] = ""  # 结构已恢复，清除跳变标记
     elif neutral:
         fam["last_status"] = "404(今日尚未发布)"
     else:
