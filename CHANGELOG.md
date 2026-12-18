@@ -7,6 +7,7 @@
 - sync: update from running system
 - sync: update from running system
 - sync: update from running system
+- sync: update from running system
 - fix: 恢复被旧版归档部署覆盖的修复（更新系统/哨兵 neutral-404 等）——根因：归档测试用 git archive HEAD 部署时 HEAD 落后于 ~/bin，install.sh 将旧版覆盖回本机；此后归档测试前必须先 sync
 
 ## 2026-12-17

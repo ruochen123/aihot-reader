@@ -224,7 +224,7 @@ def _validate(family: str, data) -> tuple[bool, str]:
 def sentinel_record(url: str, status: str, data) -> None:
     family = _family(url)
     if family == "其他":
-        return  # 只哨 aihot 八族；GitHub 在安全板块有自己的降级提示
+        return  # 只哨 aihot 八族，GitHub 在安全板块有自己的降级提示
     try:
         health = json.loads(API_HEALTH.read_text())
     except Exception:
@@ -235,23 +235,30 @@ def sentinel_record(url: str, status: str, data) -> None:
     # 日报 08:00 发布——此前查询当天必然 404，属预期节奏而非故障，不计失败
     neutral = (not ok and family == "日报" and status == "404"
                and f"/dailies/{beijing_date()}" in url)
+
+    # 版本追踪：base_version = 部署时兼容的基线；跳到从未见过的版本 → 报警；
+    # 回到基线 → 兼容性恢复，静默清除跳变标记
     if data is not None:
         vok, vreason = _validate(family, data)
         if not vok:
             ok, reason = False, vreason
         ver = data.get("schemaVersion")
-        seen = fam.get("schema_seen")
-        if ver is not None and seen is not None and str(ver) != str(seen):
-            ok, reason = False, f"schemaVersion {seen}→{ver}"
+        if ver is not None:
+            base = fam.get("base_version")
+            seen = set(fam.get("schemas_seen") or [])
+            if base is None:
+                fam["base_version"] = base = ver  # 首次接触即基线
+            if ver != base and ver not in seen:
+                ok, reason = False, f"schemaVersion {base}→{ver}"
+                fam["schema_changed"] = reason
+            seen.add(ver)
+            fam["schemas_seen"] = sorted(seen)
+            fam["schema_seen"] = ver
 
-    if ok:
-        seen = fam.get("schema_seen")
-        if isinstance(data, dict) and data.get("schemaVersion") is not None:
-            seen = data["schemaVersion"]
-        fam.update({"failures": 0, "last_ok": time.time(), "last_status": status,
-                    "schema_seen": seen})
-        if fam.get("schema_changed"):
-            fam["schema_changed"] = ""  # 结构已恢复，清除跳变标记
+    if ok and not neutral:
+        fam.update({"failures": 0, "last_ok": time.time(), "last_status": status})
+        if fam.get("schema_changed") and fam.get("schema_seen") == fam.get("base_version"):
+            fam["schema_changed"] = ""  # 回到基线 = 兼容性恢复
     elif neutral:
         fam["last_status"] = "404(今日尚未发布)"
     else:
@@ -259,12 +266,7 @@ def sentinel_record(url: str, status: str, data) -> None:
         fam["last_fail"] = time.time()
         fam["last_status"] = status
         fam["last_reason"] = reason
-        import re as _re
-        m = _re.search(r"→(\S+)$", reason)
-        if "schemaVersion" in reason:
-            fam["schema_changed"] = reason
-            if m and m.group(1).isdigit():
-                fam["schema_seen"] = int(m.group(1))
+
     health[family] = fam
     try:
         atomic_write(API_HEALTH, json.dumps(health, ensure_ascii=False, indent=1))
