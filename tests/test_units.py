@@ -86,8 +86,8 @@ class TestSentinel(Base):
         self.assertEqual(st["failures"], 0)
 
     def test_schema_jump_detected_and_recovered(self):
-        ok = {"schemaVersion": 1, "report": {"sections": []}}
-        bump = {"schemaVersion": 2, "report": {"sections": []}}
+        ok = {"schemaVersion": 1, "items": []}
+        bump = {"schemaVersion": 2, "items": []}
         url = "https://aihot.news/api/v1/hot-topics"
         self.m.sentinel_record(url, "200", ok)
         self.m.sentinel_record(url, "200", bump)
@@ -157,7 +157,7 @@ class TestSitemap(Base):
     def test_parse_filter_sort(self):
         items = self.m._parse_sitemap(self.XML, filter_sub="/skills/", limit=1)
         self.assertEqual(len(items), 1)
-        self.assertIn("aaa", items[0]["u"])
+        self.assertIn("bbb", items[0]["u"])
 
     def test_diff_only_new(self):
         """增量语义：首跑播种，二跑无新增则空。"""
@@ -171,6 +171,9 @@ class TestSitemap(Base):
             sp.run.returncode = 0
             sp.run.return_value = mock.Mock(returncode=0, stdout=self.XML)
             first = self.m.cached_sitemap("u", "sm.json", ttl=999999, filter_sub="/skills/")
+            b = json.loads((self.m.CACHE_DIR / "sm.json").read_text())
+            b["fetched_at"] = 0  # 过期 → 触发真实 diff（无新增 → 空）
+            (self.m.CACHE_DIR / "sm.json").write_text(json.dumps(b))
             second = self.m.cached_sitemap("u", "sm.json", ttl=999999, filter_sub="/skills/")
         self.assertEqual(len(first), 2)
         self.assertEqual(second, [])

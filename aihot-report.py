@@ -17,6 +17,7 @@ import fcntl
 import html
 import json
 import os
+import re
 import subprocess
 import threading
 import sys
