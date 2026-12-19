@@ -9,7 +9,7 @@
     <key>ProgramArguments</key>
     <array>
         <string>/bin/bash</string>
-        <string>__HOME__/bin/swiftbar/watchdog.sh</string>
+        <string>__HOME__/bin/watchdog.sh</string>
     </array>
 
     <!-- 每 10 分钟读取菜单真实渲染状态（辅助访问），损坏即自动全量重建 -->
