@@ -30,6 +30,14 @@ from pathlib import Path
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+
+# 可选 GitHub token（零权限）：~/.config/aihot-reader/gh-token
+# 仅用于提高 api.github.com 配额（60→5000/小时）；缺失/失效则优雅回退匿名。
+def _gh_token() -> str:
+    try:
+        return (Path.home() / ".config" / "aihot-reader" / "gh-token").read_text().strip()
+    except Exception:
+        return ""
 API = "https://aihot.news/api/v1"
 
 CACHE_DIR = Path.home() / ".cache" / "ai-daily"
@@ -103,8 +111,12 @@ def write_if_changed(path: Path, text: str) -> bool:
 
 def http_get_json(url: str):
     # -w 附带 HTTP 状态码（哨兵需要区分 406/429/403 等上游变更类型）
+    headers = ["-H", f"User-Agent: {UA}"]
+    tok = _gh_token()
+    if tok and "api.github.com" in url:
+        headers += ["-H", f"Authorization: Bearer {tok}"]  # token 绝不发往第三方站点
     r = subprocess.run(
-        ["curl", "-sf", "--compressed", "-H", f"User-Agent: {UA}",
+        ["curl", "-sf", "--compressed", *headers,
          "--connect-timeout", "8", "--max-time", "20", "-w", "\n%{http_code}", url],
         capture_output=True, text=True, timeout=30)
     body, _, code = (r.stdout or "").rpartition("\n")
