@@ -144,7 +144,19 @@
       "repo": "HeaSec/dsh-pentest-tianji",
       "url": "https://github.com/HeaSec/dsh-pentest-tianji",
       "description": "WindFtsy 基于 dsh（DeepSeek Agent 底座）改造的渗透插件（预览版）。横评规则内 4330 排名④，1.50 亿 token 平衡型，发现 /api/reset 未鉴权后主动留档不挖"
+    },
+    {
+      "name": "BreachWeave",
+      "repo": "m-sec-org/BreachWeave",
+      "url": "https://github.com/m-sec-org/BreachWeave",
+      "description": "腾讯云智能攻防挑战赛第二期线下决赛一等奖（1/613）：Manager/Observer/Solver 多角色架构，基于 pi-mono SDK"
+    },
+    {
+      "name": "BUUCTF_Agent",
+      "repo": "MuWinds/BUUCTF_Agent",
+      "url": "https://github.com/MuWinds/BUUCTF_Agent",
+      "description": "专为 CTF 设计的可扩展 AI Agent（BUUCTF 出品），可自动解题，也能与用户协作交互解题"
     }
   ],
-  "last_updated": "2026-12-16T23:51:55+08:00"
+  "last_updated": "2026-12-20T21:48:07+08:00"
 }
