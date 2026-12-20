@@ -1392,23 +1392,26 @@ def build_trends_page(items) -> bool:
         except Exception:
             pass
         prev_s = {s["repo"]: s["stars"] for s in st.get("prev", [])}
+        CAT_CN = {"agent": "自主渗透", "tool": "工具扫描", "defense": "防护",
+                  "skill": "Skill", "other": "其他"}
         rank = []
         for c in st.get("current") or []:
             diff = c["stars"] - prev_s.get(c["repo"], c["stars"])
             days = (beijing_now().replace(tzinfo=None)
                     - datetime.strptime(c["pushed"], "%Y-%m-%d")).days
             dot = "●" if days <= 3 else ("◐" if days <= 14 else "○")
-            rank.append((diff, c["stars"], dot, c["repo"], c["pushed"]))
+            cat = CAT_CN.get(projects.get(c["repo"], {}).get("category"), "其他")
+            rank.append((diff, c["stars"], dot, c["repo"], c["pushed"], cat))
         rank.sort(key=lambda x: (-x[0], -x[1]))
         if rank:
             e = html.escape
             rows = "".join(
                 f'<li><a class="r-t" href="https://github.com/{e(repo)}">{dot} '
                 f'{e(projects.get(repo, {}).get("name") or repo.split("/")[0])}</a>'
-                f'<div class="r-m">★ {stars}'
+                f'<div class="r-m"><span class="chip">{cat}</span> ★ {stars}'
                 + (f' <b style="color:var(--accent)">+{diff}</b>' if diff > 0 else "")
                 + f' · 推送 {pushed}</div></li>'
-                for diff, stars, dot, repo, pushed in rank)
+                for diff, stars, dot, cat, repo, pushed in rank)
             sec_rank_html = ('<ul id="results" style="margin-top:.4rem">' + rows + "</ul>"
                              + '<p class="search-meta">按本期（3 天）星标增量排序 · 总星标降序兜底</p>')
     except Exception as e:
@@ -2185,16 +2188,27 @@ def render_menu(report, date, html_path, error, security, hot, resets,
             pass
         prev = {s["repo"]: s["stars"] for s in (security or {}).get("prev", [])}
         lines += ["---", f":shield: 安全追踪 · {len(current)} | size=13 sfcolor=indigo,mediumpurple"]
+        # 按分类分组子菜单（category 字段可在 ai-security-projects.json 自由调整）
+        CAT_LABEL = {"agent": "🤖 自主渗透 Agent", "tool": "🧰 安全工具与扫描",
+                     "defense": "🛡 防护", "skill": "📝 Skill/插件", "other": "📌 其他"}
+        grouped = {}
         for cur in current:
-            name = sb_trunc(sb_clean(projects.get(cur["repo"], {}).get("name", cur["repo"])), 36)
-            diff = cur["stars"] - prev.get(cur["repo"], cur["stars"])
-            days = (beijing_now().replace(tzinfo=None)
-                    - datetime.strptime(cur["pushed"], "%Y-%m-%d")).days
-            # 苹果语义色活性圆点：绿=3 天内推送 / 橙=14 天内 / 红=更久
-            dot_name = "green" if days <= 3 else ("orange" if days <= 14 else "red")
-            title = f":circle.fill: {name} ★{cur['stars']}" + (f" +{diff}" if diff > 0 else "")
-            url = projects.get(cur["repo"], {}).get("url") or f"https://github.com/{cur['repo']}"
-            lines.append(f"--{title} | href={url} sfcolor={dot_name}")
+            grouped.setdefault(projects.get(cur["repo"], {}).get("category", "other"), []).append(cur)
+        for cat in ("agent", "tool", "defense", "skill", "other"):
+            rows = grouped.get(cat) or []
+            if not rows:
+                continue
+            lines.append(f"--{CAT_LABEL.get(cat, cat)} · {len(rows)} | size=12")
+            for cur in rows:
+                name = sb_trunc(sb_clean(projects.get(cur["repo"], {}).get("name", cur["repo"])), 36)
+                diff = cur["stars"] - prev.get(cur["repo"], cur["stars"])
+                days = (beijing_now().replace(tzinfo=None)
+                        - datetime.strptime(cur["pushed"], "%Y-%m-%d")).days
+                # 苹果语义色活性圆点：绿=3 天内推送 / 橙=14 天内 / 红=更久
+                dot_name = "green" if days <= 3 else ("orange" if days <= 14 else "red")
+                title = f":circle.fill: {name} ★{cur['stars']}" + (f" +{diff}" if diff > 0 else "")
+                url = projects.get(cur["repo"], {}).get("url") or f"https://github.com/{cur['repo']}"
+                lines.append(f"----{title} | href={url} sfcolor={dot_name}")
         lines.append("--活性灯：绿 3 天内有推送 · 橙 14 天内 · 红 更久 | color=#98989d size=11")
         checked = datetime.fromtimestamp((security or {}).get("fetched_at", 0)).strftime("%m/%d")
         lines.append(f"--上次检查 {checked} · 每 3 天更新 | color=#98989d size=11")

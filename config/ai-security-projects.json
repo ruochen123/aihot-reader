@@ -16,7 +16,8 @@
         "sdk",
         "llm-security"
       ],
-      "last_release": null
+      "last_release": null,
+      "category": "defense"
     },
     {
       "name": "AI-Infra-Guard (AIG)",
@@ -34,7 +35,8 @@
         "jailbreak",
         "mcp-security"
       ],
-      "last_release": "v4.1.8"
+      "last_release": "v4.1.8",
+      "category": "tool"
     },
     {
       "name": "CyberStrikeAI",
@@ -53,7 +55,8 @@
         "agent",
         "go"
       ],
-      "last_release": null
+      "last_release": null,
+      "category": "agent"
     },
     {
       "name": "HexStrike AI",
@@ -71,92 +74,107 @@
         "agent",
         "security-tools"
       ],
-      "last_release": null
+      "last_release": null,
+      "category": "agent"
     },
     {
       "name": "Pojun（破军）",
       "repo": "chu0119/Pojun",
       "url": "https://github.com/chu0119/Pojun",
-      "description": "AI 自主渗透测试·红队作战平台（Go）：多 Agent 自主推进、漏洞情报运营、后渗透与 C2、LLM 三通道轮询、全程证据留痕。原百度攻防赛冠军项目独立演进版"
+      "description": "AI 自主渗透测试·红队作战平台（Go）：多 Agent 自主推进、漏洞情报运营、后渗透与 C2、LLM 三通道轮询、全程证据留痕。原百度攻防赛冠军项目独立演进版",
+      "category": "agent"
     },
     {
       "name": "Sapper v2",
       "repo": "N1nEmAn/sapper-v2",
       "url": "https://github.com/N1nEmAn/sapper-v2",
-      "description": "自主 AI 渗透军团（Python）：634 队冠军、8 小时无人值守、1B token 胜 4.5B；基于女娲基金会的可进化设计（Create/Language/History），多 Agent 群体智能 + 事实图谱"
+      "description": "自主 AI 渗透军团（Python）：634 队冠军、8 小时无人值守、1B token 胜 4.5B；基于女娲基金会的可进化设计（Create/Language/History），多 Agent 群体智能 + 事实图谱",
+      "category": "agent"
     },
     {
       "name": "ARTEX",
       "repo": "BaaRai/ARTEX",
       "url": "https://github.com/BaaRai/ARTEX",
-      "description": "自主 AI 渗透测试 Agent（百度 Agent+ 实弹靶场 67.83 分），sapper-v2 README 对比测试中的直接竞品，与 sapper 同赛道可对照观察"
+      "description": "自主 AI 渗透测试 Agent（百度 Agent+ 实弹靶场 67.83 分），sapper-v2 README 对比测试中的直接竞品，与 sapper 同赛道可对照观察",
+      "category": "agent"
     },
     {
       "name": "Strix",
       "repo": "usestrix/strix",
       "url": "https://github.com/usestrix/strix",
-      "description": "开源 AI 黑客：自主发现并修复应用漏洞，星标一个多月 41k→60k 反超 shannon 登顶 Agent 赛道"
+      "description": "开源 AI 黑客：自主发现并修复应用漏洞，星标一个多月 41k→60k 反超 shannon 登顶 Agent 赛道",
+      "category": "agent"
     },
     {
       "name": "Shannon",
       "repo": "KeygraphHQ/shannon",
       "url": "https://github.com/KeygraphHQ/shannon",
-      "description": "面向 Web 应用与 API 的自主白盒 AI 渗透测试工具"
+      "description": "面向 Web 应用与 API 的自主白盒 AI 渗透测试工具",
+      "category": "agent"
     },
     {
       "name": "PentAGI",
       "repo": "vxcontrol/pentagi",
       "url": "https://github.com/vxcontrol/pentagi",
-      "description": "全自主 AI Agent 渗透测试系统，Docker 隔离执行复杂渗透任务"
+      "description": "全自主 AI Agent 渗透测试系统，Docker 隔离执行复杂渗透任务",
+      "category": "agent"
     },
     {
       "name": "Nettacker",
       "repo": "OWASP/Nettacker",
       "url": "https://github.com/OWASP/Nettacker",
-      "description": "OWASP 官方自动化渗透测试与信息收集框架，钉子户级基础设施"
+      "description": "OWASP 官方自动化渗透测试与信息收集框架，钉子户级基础设施",
+      "category": "tool"
     },
     {
       "name": "CyberStrike",
       "repo": "CyberStrikeus/CyberStrike",
       "url": "https://github.com/CyberStrikeus/CyberStrike",
-      "description": "AI 驱动进攻性安全代理，内置 7300+ 安全技能，映射 MITRE ATT&CK / CIS / OWASP / NIST，官网 cyberstrike.io"
+      "description": "AI 驱动进攻性安全代理，内置 7300+ 安全技能，映射 MITRE ATT&CK / CIS / OWASP / NIST，官网 cyberstrike.io",
+      "category": "agent"
     },
     {
       "name": "Gatyusha 喀秋莎",
       "repo": "moyunseclab/Gatyusha",
       "url": "https://github.com/moyunseclab/Gatyusha",
-      "description": "墨云科技开源探索型渗透智能体（piharness 生态）。Vista_AX 九工具横评规则内得分第①（5120，30/34 漏洞命中'覆盖之王'），代价是 10.9h + 2.78 亿 token"
+      "description": "墨云科技开源探索型渗透智能体（piharness 生态）。Vista_AX 九工具横评规则内得分第①（5120，30/34 漏洞命中'覆盖之王'），代价是 10.9h + 2.78 亿 token",
+      "category": "agent"
     },
     {
       "name": "LuaN1aoAgent 鸾鸟",
       "repo": "SanMuzZzZz/LuaN1aoAgent",
       "url": "https://github.com/SanMuzZzZz/LuaN1aoAgent",
-      "description": "腾讯安全 LLM CTF 获奖方案演化的自主渗透智能体，XBOW 基准 90.4%，动态 DAG 任务规划。横评'可审计性天花板'"
+      "description": "腾讯安全 LLM CTF 获奖方案演化的自主渗透智能体，XBOW 基准 90.4%，动态 DAG 任务规划。横评'可审计性天花板'",
+      "category": "agent"
     },
     {
       "name": "WindFtsy",
       "repo": "HeaSec/Pentest-WindFtsy",
       "url": "https://github.com/HeaSec/Pentest-WindFtsy",
-      "description": "HEASEC 出品的 WEB 黑盒测试 Skill（Claude Code/zcode 底座）。横评规则内 4840 排名②③，'测绘→挖掘→收敛'数据驱动流程，2.82 亿 token 全场最贵"
+      "description": "HEASEC 出品的 WEB 黑盒测试 Skill（Claude Code/zcode 底座）。横评规则内 4840 排名②③，'测绘→挖掘→收敛'数据驱动流程，2.82 亿 token 全场最贵",
+      "category": "skill"
     },
     {
       "name": "dsh-pentest-tianji",
       "repo": "HeaSec/dsh-pentest-tianji",
       "url": "https://github.com/HeaSec/dsh-pentest-tianji",
-      "description": "WindFtsy 基于 dsh（DeepSeek Agent 底座）改造的渗透插件（预览版）。横评规则内 4330 排名④，1.50 亿 token 平衡型，发现 /api/reset 未鉴权后主动留档不挖"
+      "description": "WindFtsy 基于 dsh（DeepSeek Agent 底座）改造的渗透插件（预览版）。横评规则内 4330 排名④，1.50 亿 token 平衡型，发现 /api/reset 未鉴权后主动留档不挖",
+      "category": "skill"
     },
     {
       "name": "BreachWeave",
       "repo": "m-sec-org/BreachWeave",
       "url": "https://github.com/m-sec-org/BreachWeave",
-      "description": "腾讯云智能攻防挑战赛第二期线下决赛一等奖（1/613）：Manager/Observer/Solver 多角色架构，基于 pi-mono SDK"
+      "description": "腾讯云智能攻防挑战赛第二期线下决赛一等奖（1/613）：Manager/Observer/Solver 多角色架构，基于 pi-mono SDK",
+      "category": "agent"
     },
     {
       "name": "BUUCTF_Agent",
       "repo": "MuWinds/BUUCTF_Agent",
       "url": "https://github.com/MuWinds/BUUCTF_Agent",
-      "description": "专为 CTF 设计的可扩展 AI Agent（BUUCTF 出品），可自动解题，也能与用户协作交互解题"
+      "description": "专为 CTF 设计的可扩展 AI Agent（BUUCTF 出品），可自动解题，也能与用户协作交互解题",
+      "category": "agent"
     }
   ],
-  "last_updated": "2026-12-20T21:48:07+08:00"
+  "last_updated": "2026-12-20T21:57:06+08:00"
 }
