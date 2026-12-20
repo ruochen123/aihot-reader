@@ -72,6 +72,14 @@ if [ "$CLOCK" != "GHOST" ] && [ "$CLOCK" -gt 500 ]; then
     exit 0
 fi
 
+# 场景本身损坏（CC 时钟也不可读）：任何处置（Dock/全量重建）都无法修复，
+# 且每次处置都会让状态栏闪动 → 停止一切处置，静默等待注销/重登录恢复
+if [ "$CLOCK" = "GHOST" ]; then
+    LAST=$(tail -1 "$LOG" 2>/dev/null)
+    case "$LAST" in *"场景损坏"*) ;; *) log "场景损坏：跳过处置，等待注销/重登录恢复" ;; esac
+    exit 0
+fi
+
 # 4) 场景异常才进入分级处置：先 Dock 重绘（轻），确认无效再全量重建（重）
 log "状态项连续 3 次未落位且场景异常 → 第一步：Dock 重绘"
 killall Dock >/dev/null 2>&1
