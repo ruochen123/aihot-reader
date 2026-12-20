@@ -1411,7 +1411,7 @@ def build_trends_page(items) -> bool:
                 f'<div class="r-m"><span class="chip">{cat}</span> ★ {stars}'
                 + (f' <b style="color:var(--accent)">+{diff}</b>' if diff > 0 else "")
                 + f' · 推送 {pushed}</div></li>'
-                for diff, stars, dot, cat, repo, pushed in rank)
+                for diff, stars, dot, repo, pushed, cat in rank)
             sec_rank_html = ('<ul id="results" style="margin-top:.4rem">' + rows + "</ul>"
                              + '<p class="search-meta">按本期（3 天）星标增量排序 · 总星标降序兜底</p>')
     except Exception as e:
