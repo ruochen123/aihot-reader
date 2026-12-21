@@ -198,5 +198,44 @@ class TestStringUtils(Base):
         self.assertGreater(self.m._vtuple("2.0.0"), self.m._vtuple("1.9.9"))
 
 
+class TestTrendsRender(Base):
+    def test_sec_rank_rows_structure(self):
+        """构建 trends 并断言安全排行行的结构（分类 chip/增量/链接）。"""
+        m = self.m
+        today = m.beijing_date()
+        items = [{"title": f"item{i}", "publishedAt": today, "category": "other"}
+                 for i in range(100)]
+        st = {"fetched_at": time.time(),
+              "current": [
+                  {"repo": "usestrix/strix", "stars": 100, "forks": 1, "issues": 0,
+                   "pushed": today, "release": "N/A"},
+                  {"repo": "owasp/nettacker", "stars": 40, "forks": 2, "issues": 0,
+                   "pushed": today, "release": "v1"}],
+              "prev": [{"repo": "usestrix/strix", "stars": 90},
+                       {"repo": "owasp/nettacker", "stars": 40}],
+              "errors": []}
+        m.SECURITY_STATE.write_text(json.dumps(st))
+        m.SECURITY_CONFIG.write_text(json.dumps({"projects": [
+            {"name": "Strix", "repo": "usestrix/strix", "url": "u",
+             "description": "", "category": "agent"},
+            {"name": "Nettacker", "repo": "owasp/nettacker", "url": "u2",
+             "description": "", "category": "tool"}]}))
+        self.assertTrue(m.build_trends_page(items))
+        import re
+        html_out = (m.ARCHIVE_DIR / "trends.html").read_text()
+        seg = re.search(r"(🔐 安全项目 · 增量排行.*?</ul>)", html_out, re.S).group(1)
+        rows = re.findall(r"<li>(.*?)</li>", seg, re.S)
+        self.assertEqual(len(rows), 2)
+        r0 = rows[0]
+        self.assertIn('href="https://github.com/usestrix/strix"', r0)
+        self.assertIn("★ 100", r0)
+        self.assertIn("+10", r0)
+        r1 = rows[1]
+        self.assertEqual(re.search(r'class="chip">([^<]*)</span>', r1).group(1), "工具扫描")
+        self.assertNotIn("+", re.search(r"★ (\d+)", r1).group(1))
+        # 增量排行首行应为 +10 的 Strix（增量降序）
+        self.assertIn("Strix", rows[0])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
