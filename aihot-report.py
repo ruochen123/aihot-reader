@@ -1701,7 +1701,14 @@ def _security_html(state) -> str:
         pass
     rows, total_new = [], 0
     prev = {s["repo"]: s["stars"] for s in state.get("prev", [])}
-    for cur in state.get("current", []):
+    CAT_ORDER = {"agent": 0, "tool": 1, "defense": 2, "skill": 3}
+    CAT_CN = {"agent": "自主渗透", "tool": "工具扫描", "defense": "防护",
+              "skill": "Skill", "other": "其他"}
+    cat_of = lambda r: projects.get(r, {}).get("category", "other")
+    # 按分类聚合排序（自主渗透 → 工具扫描 → 防护 → 其他），组内按星标降序
+    cur_sorted = sorted(state.get("current", []),
+                        key=lambda c: (CAT_ORDER.get(cat_of(c["repo"]), 9), -c["stars"]))
+    for cur in cur_sorted:
         repo = cur["repo"]
         proj = projects.get(repo, {})
         name, url = proj.get("name", repo), proj.get("url") or f"https://github.com/{repo}"
@@ -1710,7 +1717,9 @@ def _security_html(state) -> str:
         days = (beijing_now().replace(tzinfo=None)
                 - datetime.strptime(cur["pushed"], "%Y-%m-%d")).days
         status = "●" if days <= 3 else ("◐" if days <= 14 else "○")
-        meta = (f'<b style="color:var(--fg)">★ {cur["stars"]}</b>'
+        cat_cn = CAT_CN.get(cat_of(repo), "其他")
+        meta = (f'<span class="chip">{cat_cn}</span>'
+                + f'<b style="color:var(--fg)">★ {cur["stars"]}</b>'
                 + (f' <b class="stars">+{diff}</b>' if diff > 0 else "")
                 + f' · fork {cur["forks"]} · issues {cur["issues"]} · 推送 {cur["pushed"]}')
         if cur.get("release") and cur["release"] != "N/A":

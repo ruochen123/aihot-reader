@@ -3,6 +3,7 @@
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
 ## 2026-12-21
+- feat: 日报页安全追踪按分类聚合排序（自主渗透→工具扫描→防护→Skill）+ 分类 chip 标注，与菜单/trends 语言一致
 - sync: update from running system
 - feat: Linux 适配——install-linux.sh（systemd user timers + Argos 插件 + 优雅降级）；生成器平台分支（notify-send/xbar 参数剥离）；README Linux 前置说明；focus.json 纳入交付与回流
 
