@@ -3,6 +3,7 @@
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
 ## 2026-12-21
+- sync: update from running system
 - feat: Linux 适配——install-linux.sh（systemd user timers + Argos 插件 + 优雅降级）；生成器平台分支（notify-send/xbar 参数剥离）；README Linux 前置说明；focus.json 纳入交付与回流
 
 ## 2026-12-20
