@@ -2,6 +2,9 @@
 
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
+## 2026-12-21
+- feat: Linux 适配——install-linux.sh（systemd user timers + Argos 插件 + 优雅降级）；生成器平台分支（notify-send/xbar 参数剥离）；README Linux 前置说明；focus.json 纳入交付与回流
+
 ## 2026-12-20
 - fix: 趋势排行行元组解包顺序错位（cat/repo/pushed 错位导致链接与文案全错）——对齐 append 顺序
 - feat: 安全追踪按分类分组（自主渗透 Agent/安全工具与扫描/防护/Skill 插件）——菜单分类子菜单 + 趋势排行分类标注

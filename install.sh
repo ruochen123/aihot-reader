@@ -33,6 +33,7 @@ sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/swiftbar-restart.sh" > "$PREF
 sed -e "s|__PYTHON__|$PYTHON|g" "$SRC_DIR/swiftbar/security-backfill.sh" > "$PREFIX/security-backfill.sh"
 cp "$SRC_DIR/config/ai-security-projects.json" "$PREFIX/ai-security-projects.json"
 cp "$SRC_DIR/config/bloggers.json" "$PREFIX/bloggers.json"
+cp "$SRC_DIR/config/focus.json" "$PREFIX/focus.json" 2>/dev/null || true
 cp "$SRC_DIR/VERSION" "$PREFIX/VERSION"
 sed -e "s|__SRC__|$SRC_DIR|g" "$SRC_DIR/swiftbar/swiftbar-upgrade.sh" > "$PREFIX/swiftbar-upgrade.sh"
 chmod +x "$PREFIX/ai-daily-report.py" "$PLUGIN_DIR/ai-daily.1h.sh" "$PREFIX/open-page.sh" "$PREFIX/watchdog.sh" "$PREFIX/swiftbar-restart.sh"
