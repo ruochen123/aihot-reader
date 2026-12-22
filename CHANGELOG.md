@@ -2,6 +2,9 @@
 
 > 由 sync.sh 维护：每次同步提交自动追加当日条目（新→旧）。
 
+## 2026-12-22
+- feat: 观察名单 +全链哨兵 Sentinel（攻防一体网络安全 Agent，蓝队向）
+
 ## 2026-12-21
 - feat: 日报页安全追踪按分类聚合排序（自主渗透→工具扫描→防护→Skill）+ 分类 chip 标注，与菜单/trends 语言一致
 - sync: update from running system

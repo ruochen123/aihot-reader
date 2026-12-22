@@ -174,7 +174,14 @@
       "url": "https://github.com/MuWinds/BUUCTF_Agent",
       "description": "专为 CTF 设计的可扩展 AI Agent（BUUCTF 出品），可自动解题，也能与用户协作交互解题",
       "category": "agent"
+    },
+    {
+      "name": "全链哨兵 Sentinel",
+      "repo": "zgsfsec/Full-Chain-Sentinel-System",
+      "url": "https://github.com/zgsfsec/Full-Chain-Sentinel-System",
+      "description": "全链哨兵：Web 渗透、安卓/iOS App 安全测试、攻防批量打点、自动化应急响应、开源漏洞监测、网络安全检查一体的网络安全 Agent（攻防兼备、蓝队向），安全服务交付自动化辅助",
+      "category": "agent"
     }
   ],
-  "last_updated": "2026-12-20T21:57:06+08:00"
+  "last_updated": "2026-12-22T10:18:01+08:00"
 }
