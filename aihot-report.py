@@ -907,6 +907,21 @@ def fetch_bloggers(online: bool = True) -> list:
             entry["posts"] = entry["posts"] or cached_sitemap(
                 b["sitemap"], f"blogger-sm-{slug2}.json", BLOGGERS_TTL,
                 filter_sub=b.get("path_filter", ""), limit=6, online=online)
+        if b.get("json"):
+            slug2 = slug or b["name"]
+            catalog = cached_json(b["json"], f"blogger-json-{slug2}.json",
+                                  BLOGGERS_TTL, online=online) or []
+            if not isinstance(catalog, list):
+                catalog = catalog.get("articles") or []
+            mapped = []
+            for it in catalog:
+                title = it.get("文章标题") or it.get("title") or ""
+                link = it.get("文章链接") or it.get("url") or ""
+                date = (it.get("发布时间") or it.get("date") or "")[:10]
+                if title and link:
+                    mapped.append({"t": title, "u": link, "d": date})
+            mapped.sort(key=lambda x: x["d"], reverse=True)
+            entry["posts"] = entry["posts"] or mapped[:6]
         if gh_user:
             repos = cached_json(f"https://api.github.com/users/{gh_user}/repos"
                                 f"?sort=pushed&per_page=15",

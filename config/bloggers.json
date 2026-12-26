@@ -20,6 +20,12 @@
       "site": "https://makerjackie.com/docs/skills/recommendations",
       "path_filter": "/skills/",
       "note": "按角色分类的 skills 精选与教程"
+    },
+    {
+      "name": "数字生命卡兹克",
+      "json": "https://khazix.com.cn/data/articles.json",
+      "site": "https://khazix.com.cn",
+      "note": "AI 工具箱 · AIGC 周刊 · Agent 自动化系统（公众号文章目录）"
     }
   ]
 }
