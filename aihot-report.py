@@ -898,8 +898,8 @@ def fetch_bloggers(online: bool = True) -> list:
         gh_user = b.get("github", "")
         entry = {"name": b["name"], "site": b.get("site", ""), "note": b.get("note", ""),
                  "posts": [], "repos": []}
+        slug = gh_user or b["name"]
         if b.get("rss"):
-            slug = gh_user or b["name"]
             entry["posts"] = cached_feed(b["rss"], f"blogger-{slug}.json",
                                          BLOGGERS_TTL, limit=6, online=online)
         if b.get("sitemap"):
